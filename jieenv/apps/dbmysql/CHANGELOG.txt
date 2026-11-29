@@ -1,3 +1,10 @@
+v1.14.3
+- 官方 MySQL GA 页版本号从三段升级为四段（如 9.7.4.1、26.10.0.1），4 处正则同步加可选第四段：
+  · mysql_versions.py _STABLE_RE：GA 页版本解析不再过滤四段版本号
+  · views.py _VERSION_PARAM_RE：安装选项页 version 参数校验通过四段版本号
+  · mysql_installer.py validate_options：安装流程接受四段版本号
+  · mysql_resolve.py query_version：mysqld --version 输出解析支持四段
+-------------------------------------------------------------------------
 v1.14.2
 - provider config_schema password 字段 hint 改为"密码仅用于创建数据库，不会保存，创建失败需重新输入"，
   明确告知用户密码生命周期，避免误解软件在本地持久化存储用户密码

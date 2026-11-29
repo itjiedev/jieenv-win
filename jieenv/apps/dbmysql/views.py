@@ -408,7 +408,7 @@ class InstallView(DbmysqlMixin, TemplateView):
 
 
 # 安装选项页 version 参数格式校验
-_VERSION_PARAM_RE = re.compile(r'^\d+\.\d+\.\d+$')
+_VERSION_PARAM_RE = re.compile(r'^\d+\.\d+\.\d+(?:\.\d+)?$')
 
 # Windows 服务名格式（与 mysql_installer.validate_options 保持一致）
 _SERVICE_NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_\-]{0,31}$')

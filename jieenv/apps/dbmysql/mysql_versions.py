@@ -69,7 +69,7 @@ _OPTION_PAIR_RE = re.compile(
     r'<option\s+value="([^"]*)"[^>]*>\s*([^<]+?)\s*</option>',
     re.IGNORECASE | re.S)
 # 正式版本号（三段纯数字）
-_STABLE_RE = re.compile(r'^\d+\.\d+\.\d+$')
+_STABLE_RE = re.compile(r'^\d+\.\d+\.\d+(?:\.\d+)?$')
 # 预览版标记（rc/dm/m/alpha/beta 等）
 _PREVIEW_RE = re.compile(r'(rc|dmr|dm|m\d|alpha|beta)', re.IGNORECASE)
 

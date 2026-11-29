@@ -86,7 +86,7 @@ def find_my_ini(install_dir='', data_dir: str = '') -> 'Path | None':
 def query_version(mysqld_exe: str) -> str:
     """通过 mysqld --version 获取版本号，如 8.0.36"""
     out = _run([mysqld_exe, '--version'])
-    m = re.search(r'Ver\s+(\d+\.\d+\.\d+)', out)
+    m = re.search(r'Ver\s+(\d+\.\d+\.\d+(?:\.\d+)?)', out)
     return m.group(1) if m else ''
 
 

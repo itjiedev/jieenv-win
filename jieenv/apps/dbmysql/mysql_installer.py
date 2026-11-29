@@ -265,7 +265,7 @@ def _setup_root_password(task: dict, port: int, root_password: str):
 
 def validate_options(options: dict) -> str:
     """校验安装选项，返回错误消息（空串表示通过）"""
-    if not re.match(r'^\d+\.\d+\.\d+$', options.get('version', '')):
+    if not re.match(r'^\d+\.\d+\.\d+(?:\.\d+)?$', options.get('version', '')):
         return '版本号格式不正确'
     url = options.get('url', '')
     if not url.startswith('https://'):
