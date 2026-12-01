@@ -6,6 +6,7 @@ import urllib.request
 from datetime import datetime
 
 from jiecore.json_storage import JsonStore
+from apps.devtools.services._cache_utils import is_cache_expired
 from jiecore.utils import parse_version
 from apps.devtools.services.pycharm.config import PYCHARM_VERSION_CACHE_FILE
 
@@ -160,7 +161,7 @@ def _save_version_cache(result: dict):
 def get_pycharm_versions(refresh: bool = False, limit_ver: int = 2016, allow_fetch: bool = True) -> dict:
     if not refresh:
         cached = _load_version_cache()
-        if cached:
+        if cached and not is_cache_expired(cached.get('fetched_at', '')):
             return {
                 'success': True,
                 'source': 'cache',
@@ -169,7 +170,7 @@ def get_pycharm_versions(refresh: bool = False, limit_ver: int = 2016, allow_fet
                            '点"重新抓取"可从官网更新',
                 'versions': cached['versions'],
             }
-        if not allow_fetch:
+        if not allow_fetch and not cached:
             return {
                 'success': True,
                 'source': 'none',

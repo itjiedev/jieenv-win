@@ -9,6 +9,7 @@ from datetime import datetime
 
 from jiecore.json_storage import JsonStore
 from jiecore.system_ops import run_elevated
+from apps.devtools.services._cache_utils import is_cache_expired
 
 from apps.devtools.config import DEV_TOOLS_INSTALL_ROOT
 from apps.devtools.services.dbeaver.config import (
@@ -128,14 +129,14 @@ def fetch_dbeaver_latest() -> dict:
 
 def get_dbeaver_latest_all(refresh: bool = False, allow_fetch: bool = True) -> dict:
     cache = _latest_cache.read() or {}
-    if not refresh and cache:
+    if not refresh and cache and not is_cache_expired(cache.get('fetched_at', '')):
         return cache
     if not refresh and not cache and not allow_fetch:
         return {}
     try:
         info = fetch_dbeaver_latest()
     except Exception as e:
-        if cache:
+        if cache and not is_cache_expired(cache.get('fetched_at', '')):
             logger.warning('抓取 DBeaver 最新版失败，回退缓存: %s', e)
             return cache
         raise DBeaverError(f'抓取 DBeaver 最新版失败: {e}')

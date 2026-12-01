@@ -186,7 +186,7 @@
       same "printed page" as the copyright notice for easier
       identification within third-party archives.
 
-   Copyright 2025 JieSoft
+   Copyright 2025-2026 IT阿杰
 
    Licensed under the Apache License, Version 2.0 (the "License");
    you may not use this file except in compliance with the License.
@@ -202,21 +202,26 @@
 
 ---------------------------------------------------------------------------
 
+                              补充条款 (Supplemental Terms)
+
 JieEnv — 项目环境管理平台
-Copyright 2026 IT阿杰
+版权所有 © 2025-2026 IT阿杰
 
-===========================================================================
+以下补充条款与上述 Apache License 2.0 正文共同构成本软件的完整许可证。
+本补充条款中使用的术语与 Apache License 2.0 定义的术语具有相同含义。
 
-1. Attribution Requirement (强化 Apache Section 4(c)):
+1. 归属要求（强化 Apache Section 4(c)）：
    任何分发形式（包括闭源分发、SaaS 服务、嵌入到其他产品）必须在：
    - 产品的显著位置（启动页、关于页、README 首页）声明：
-     "本产品包含 JieEnv 开源组件 © 2026 IT阿杰 (https://gitee.com/itjiedev/jieenv-win， https://github.com/itjiedev/jieenv-win)"
+     "本产品包含 JieEnv 开源组件 © 2025-2026 IT阿杰
+      https://gitee.com/itjiedev/jieenv-win
+      https://github.com/itjiedev/jieenv-win"
    - 或在相应的 NOTICE 文件中完整保留 JieEnv 的版权声明和许可证全文。
 
-2. Anti-Misrepresentation (禁止虚假陈述):
+2. 禁止虚假陈述：
    - 不得声称 JieEnv 代码是你原创的。
    - 不得删除、篡改或遮蔽 JieEnv 源码头部的版权声明和许可证标识。
    - 不得误导用户以为 JieEnv 是闭源商业软件。
 
-3. These Additional Terms are part of this License.
-   违反以上附加条款等同于违反 Apache License 2.0，将导致你在本许可下的权利自动终止。
+3. 以上补充条款是本许可证的组成部分。
+   违反以上补充条款等同于违反 Apache License 2.0，将导致你在本许可下的权利自动终止。

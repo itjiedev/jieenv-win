@@ -62,3 +62,9 @@
 *.pyo    binary
 *.db     binary
 *.sqlite binary
+
+# ── GitHub Linguist：第三方代码从语言统计中排除 ──
+# 否则 pace-progress / fontawesome / adminlte 等 CSS 大文件会盖过 Python
+jieenv/jiecore/static/plugins/**   linguist-vendored
+jieenv/jiecore/static/css/*.css    linguist-vendored
+jieenv/jiecore/static/js/*.js      linguist-vendored

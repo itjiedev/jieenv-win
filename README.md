@@ -7,6 +7,7 @@
 - github: https://github.com/itjiedev/jieenv-win
 - 哔哩哔哩：https://space.bilibili.com/379283376
 
+> 如果这个工具帮到你，欢迎点个 ⭐ Star，让更多人看到 ～
 
 ![主界面](./screenshots/index.jpg)
 
@@ -117,5 +118,5 @@
 ---
 
 ## License
-
-详见 LICENSE 文件。
+本项目基于 **Apache License 2.0** 开源，并附带补充条款，
+要求分发和使用时保留 JieEnv 归属声明。详见 LICENSE 文件。

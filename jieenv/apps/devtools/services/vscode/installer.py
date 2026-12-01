@@ -10,6 +10,7 @@ from datetime import datetime
 
 from jiecore.json_storage import JsonStore
 from jiecore.system_ops import run_elevated
+from apps.devtools.services._cache_utils import is_cache_expired
 
 from apps.devtools.config import DEV_TOOLS_INSTALL_ROOT
 from apps.devtools.services.vscode.config import (
@@ -82,13 +83,14 @@ def fetch_vscode_latest(installer_type: str = 'user') -> dict:
 def get_vscode_latest(installer_type: str = 'user', refresh: bool = False, allow_fetch: bool = True) -> dict:
     cache = _latest_cache.read() or {}
     if not refresh and cache.get(installer_type):
-        return cache[installer_type]
+        if not is_cache_expired(cache[installer_type].get('fetched_at', '')):
+            return cache[installer_type]
     if not refresh and not cache.get(installer_type) and not allow_fetch:
         return {}
     try:
         info = fetch_vscode_latest(installer_type)
     except Exception as e:
-        if cache.get(installer_type):
+        if cache.get(installer_type) and not is_cache_expired(cache[installer_type].get('fetched_at', '')):
             logger.warning('抓取 VSCode 最新版失败，回退缓存: %s', e)
             return cache[installer_type]
         raise
