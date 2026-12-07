@@ -1,0 +1,104 @@
+{% extends "layout_main.html" %}
+{% load static %}
+
+{% block js_code %}
+<script>
+layui.use(['layer', 'jquery', 'util'], function () {
+    var $ = layui.$;
+    var layer = layui.layer;
+    var util = layui.util;
+
+    util.on('lay-on', {
+        uninstall: function () {
+            layer.confirm(
+                '即将静默卸载 <b>{{ git.DisplayName|default:"Git for Windows" }}</b> v{{ git.DisplayVersion|default:"" }}<br>' +
+                '卸载目录：<code>{{ git.InstallLocation|default:"—" }}</code><br><br>' +
+                '卸载时可能会申请管理员权限（UAC），<b>请保存好工作内容！</b><br>' +
+                '卸载后系统将不再有 git 命令可用。<br><br>' +
+                '确定开始卸载吗？',
+                {icon: 3, title: '卸载确认', btnAlign: 'c', btn: ['确定卸载', '取消']},
+                function (index) {
+                    layer.close(index);
+                    $.post('{% url "devtools:api_git_uninstall" %}').done(function (res) {
+                        if (!res || !res.success) {
+                            layer.msg((res && res.message) || '启动卸载失败', {icon: 2, time: 4000});
+                            return;
+                        }
+                        JieTaskLog.open({
+                            title: '卸载 Git for Windows',
+                            taskId: res.task_id,
+                            onSuccess: function () {
+                                layer.msg('Git 卸载完成，即将返回首页...', {icon: 1, time: 1500}, function () {
+                                    window.location.href = "{% url 'devtools:index' %}";
+                                });
+                            },
+                            onFail: function (result) {
+                                layer.alert((result && result.message) || '卸载失败', {icon: 2, title: null});
+                            }
+                        });
+                    }).fail(function (xhr) {
+                        var msg;
+                        if (!xhr || !xhr.status) {
+                            msg = '无法连接后台服务，请确认服务仍在运行后重试';
+                        } else if (xhr.status === 403) {
+                            msg = '请求被拒绝（CSRF 校验未通过），请刷新页面后重试';
+                        } else {
+                            msg = '卸载请求失败（HTTP ' + xhr.status + '）';
+                        }
+                        layer.alert(msg, {icon: 2, title: null});
+                    });
+                },
+                function () {
+                }
+            );
+        }
+    });
+});
+</script>
+{% endblock %}
+
+{% block page_content %}
+{% if not git %}
+<div class="alert alert-danger">
+    没有找到 Git for Windows 的安装信息，可能已经卸载或注册表损坏。<br>
+    <a href="{% url 'devtools:git_versions' %}" class="alert-link">返回版本列表</a>
+</div>
+{% else %}
+<div class="card card-danger card-outline">
+    <div class="card-header">
+        <h4 class="card-title text-danger">
+            <i class="fa fa-exclamation-triangle"></i> 卸载 Git for Windows
+        </h4>
+    </div>
+    <div class="card-body">
+        <div class="alert alert-warning">
+            <b>注意：</b> 卸载 Git 会从系统 PATH 中移除 git 命令，终端中将无法使用 git。<br>
+            你的全局 Git 配置（<code>~/.gitconfig</code>）和 SSH 密钥（<code>~/.ssh/</code>）<b>不会被删除</b>，重新安装 Git 后可以继续使用。
+        </div>
+
+        <table class="table table-sm">
+            <tbody>
+            <tr>
+                <th style="width: 130px;">软件名称</th>
+                <td class="text-bold">{{ git.DisplayName }}</td>
+            </tr>
+            <tr>
+                <th>版本</th>
+                <td class="text-info text-bold">{{ git.DisplayVersion }}</td>
+            </tr>
+            <tr>
+                <th>安装目录</th>
+                <td><code>{{ git.InstallLocation }}</code></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="card-footer">
+        <button type="button" class="btn btn-danger" lay-on="uninstall">
+            <i class="fa fa-trash"></i> 确认卸载
+        </button>
+        <a href="{% url 'devtools:git_detail' %}" class="btn btn-secondary float-right">取消</a>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

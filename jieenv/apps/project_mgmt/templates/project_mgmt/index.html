@@ -11,11 +11,6 @@
             <a href="{% url 'project_mgmt:import_local' %}" class="btn btn-primary btn-sm ml-1">
                 <i class="fa-solid fa-file-import"></i> 导入项目
             </a>
-            <a href="{% url 'project_mgmt:trash_index' %}" class="btn btn-outline-secondary btn-sm ml-1" title="回收站">
-                <i class="fa-solid fa-trash-can"></i> 回收站
-            </a>
-        </div>
-        <div class="card-tools">
             <form method="get" class="form-inline mr-2" style="display:inline-flex;">
                 <div class="input-group input-group-sm">
                     <input type="text" name="q" class="form-control" placeholder="搜索项目名称" value="{{ q }}" style="width:220px;">
@@ -31,6 +26,13 @@
                     </div>
                 </div>
             </form>
+
+        </div>
+        <div class="card-tools">
+            <a href="{% url 'project_mgmt:workspace_manager' %}" class="btn btn-info btn-sm">工作区配置</a>
+            <a href="{% url 'project_mgmt:trash_index' %}" class="btn btn-outline-secondary btn-sm ml-1" title="回收站">
+                <i class="fa-solid fa-trash-can"></i> 回收站
+            </a>
         </div>
     </div>
     <div class="card-body p-0">

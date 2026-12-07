@@ -1,3 +1,10 @@
+v1.22.1
+- 依赖门槛上调：jiecore>=1.36.0 → >=1.42.1，配合 provider_catalog Timer 延迟注册机制
+- 清理 python_main.clear_cache 扩展点死代码：
+  PythonMixin 注释块 + 贡献者残留 hook（python_installer / python_archive）
+- 简化 active_clear_cache 为统一清理方案，固定走 python_main:api_clear_cache
+
+----------------------------------------------------------------------
 v1.22.0
 - 移除 PyCharm / VSCode 开发工具（已迁移至 devtools 应用）
 

@@ -15,3 +15,4 @@ for _d in [DATA_DIR, USER_TEMPLATES_DIR]:
 PROJECTS_FILE = DATA_DIR / 'projects.json'
 TRASH_FILE = DATA_DIR / 'deleted_projects.json'
 LAST_CURSOR_FILE = DATA_DIR / 'last_cursor.json'
+SETTINGS_FILE = DATA_DIR / 'settings.json'

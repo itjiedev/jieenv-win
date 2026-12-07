@@ -3,10 +3,68 @@
 {% block provider_content %}
 <span style="display:none">{% csrf_token %}</span>
 
+{% if conflict.mode == 'block' %}
+<div class="card card-danger card-outline">
+    <div class="card-header"><h3 class="card-title"><i class="fa fa-ban"></i> 无法安装</h3></div>
+    <div class="card-body">
+        <div class="alert alert-danger mb-0">
+            <h5><i class="icon fa fa-ban"></i> 降级安装不支持</h5>
+            <p>检测到 Python {{ conflict.minor }} 系列已安装 <strong>{{ conflict.existing }}</strong>。<br>
+            Python 官方 Installer 不支持同 minor 系列的降级安装，同系列只能并行安装（不同 minor）或卸载后重装。</p>
+        </div>
+        <div class="mt-3">
+            <a href="javascript:;" id="btn-back-tab" class="btn btn-default">返回</a>
+        </div>
+    </div>
+</div>
+
+{% elif conflict.mode == 'upgrade' %}
+<div class="card card-warning card-outline">
+    <div class="card-header"><h3 class="card-title"><i class="fa fa-arrow-up"></i> 自动升级 Python {{ entry.version }}</h3></div>
+    <div class="card-body">
+        <div class="alert alert-warning">
+            <h5><i class="icon fa fa-warning"></i> 升级提示</h5>
+            <p>检测到同系列 Python <strong>{{ conflict.existing }}</strong>，将自动升级到 <strong>{{ entry.version }}</strong>。<br>
+            Python 官方 Installer 会自动定位到原有安装目录并执行升级，无需手动指定路径。</p>
+            <p class="mb-0 text-muted"><small>升级过程中请勿关闭此窗口；升级完成后 jieenv 会自动验证新版本是否生效。</small></p>
+        </div>
+
+        <form id="install-form">
+            <input type="hidden" id="opt-mode" value="upgrade">
+
+            <div class="form-group row">
+                <label class="col-sm-1 col-form-label">下载源</label>
+                <div class="col-sm-11">
+                    <select class="form-control" id="opt-download-source">
+                        {% for src in download_sources %}
+                        <option value="{{ src.name }}"
+                            {% if current_source and current_source.name == src.name %}selected{% endif %}
+                            {% if not current_source and src.name == 'auto' %}selected{% endif %}>
+                            {{ src.display_name }}{% if src.url %}（{{ src.url }}）{% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-group row mb-0">
+                <div class="col-sm-9 offset-sm-3">
+                    <button type="button" id="btn-start-install" class="btn btn-warning">
+                        <i class="fa fa-arrow-up"></i> 开始升级
+                    </button>
+                    <a href="javascript:;" id="btn-back-tab" class="btn btn-default">返回</a>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% else %}
 <div class="card card-success card-outline">
     <div class="card-header"><h3 class="card-title"><i class="fa fa-cogs"></i> 安装选项</h3></div>
     <div class="card-body">
         <form id="install-form">
+            <input type="hidden" id="opt-mode" value="install">
             <div class="form-group row">
                 <label class="col-sm-1 col-form-label">安装目录</label>
                 <div class="col-sm-11">
@@ -77,16 +135,17 @@
         </form>
     </div>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block js_code %}
 <script>
 $(function () {
     var VERSION = '{{ entry.version }}';
-    var INDEX_URL = '{% url "python_main:index" %}';
-    // 安装目录后缀：Python + 主版本号 + 次版本号（如 3.13.5 -> Python313），
-    // 与后端 _get_default_install_dir 的默认目录命名保持一致
+    var INDEX_URL = '{% url "python_installer:index" %}';
     var PY_SUFFIX = 'Python' + VERSION.split('.').slice(0, 2).join('');
+    var isBlocked = {% if conflict.mode == 'block' %}true{% else %}false{% endif %};
+    var isUpgrade = {% if conflict.mode == 'upgrade' %}true{% else %}false{% endif %};
 
     function msg(text, ok) {
         layui.use('layer', function () {
@@ -94,89 +153,105 @@ $(function () {
         });
     }
 
-    // 在所选目录后拼接 PY_SUFFIX；已以该后缀结尾则不重复追加
     function appendSuffix(path) {
-        var p = (path || '').replace(/[\\\/]+$/, '');   // 去掉末尾分隔符
+        var p = (path || '').replace(/[\\\/]+$/, '');
         if (!p) { return PY_SUFFIX; }
         var segs = p.split(/[\\\/]/);
         if (segs[segs.length - 1].toLowerCase() === PY_SUFFIX.toLowerCase()) {
-            return p;   // 已经是 PythonXXX 结尾，避免重复拼接
+            return p;
         }
-        // JieDirPicker 返回 Windows 反斜杠路径，统一用 \ 拼接
         return p + '\\' + PY_SUFFIX;
     }
 
-    // 浏览按钮：选择目录后自动追加 Python<主><次> 作为最终安装目录
-    $('#btn-install-dir-browse').on('click', function () {
-        JieDirPicker.open({
-            title: '选择 Python 安装目录',
-            initialPath: $('#opt-install-dir').val().trim(),
-            onSelect: function (path) {
-                $('#opt-install-dir').val(appendSuffix(path));
-            }
+    if (!isBlocked) {
+        $('#btn-install-dir-browse').on('click', function () {
+            JieDirPicker.open({
+                title: '选择 Python 安装目录',
+                initialPath: $('#opt-install-dir').val().trim(),
+                onSelect: function (path) {
+                    $('#opt-install-dir').val(appendSuffix(path));
+                }
+            });
         });
-    });
+    }
 
-    // 返回按钮
     $('#btn-back-tab').on('click', function () {
         window.location.href = INDEX_URL;
     });
 
-    // 开始安装：创建后台任务 → JieTaskLog 轮询展示下载+安装日志
-    $('#btn-start-install').on('click', function () {
-        var installDir = $('#opt-install-dir').val().trim();
-        if (!installDir) {
-            msg('请填写安装目录', false);
-            return;
-        }
-        var sourceName = $('#opt-download-source').val();
-        var sourceText = $('#opt-download-source option:selected').text().trim();
+    if (!isBlocked) {
+        $('#btn-start-install').on('click', function () {
+            var mode = $('#opt-mode').val() || 'install';
+            var sourceText = $('#opt-download-source option:selected').text().trim();
+            var action = isUpgrade ? '升级' : '安装';
+            var installDir = '';
+            if (mode === 'install') {
+                installDir = ($('#opt-install-dir').val() || '').trim();
+                if (!installDir) {
+                    msg('请填写安装目录', false);
+                    return;
+                }
+            }
 
-        layui.use('layer', function () {
-            var layer = layui.layer;
-            layer.confirm(
-                '即将下载并安装 Python ' + VERSION + ' 到 ' + installDir + '。<br>'
-                + '下载源：' + sourceText + '<br>'
-                + '安装过程在后台执行，日志窗口可实时查看进度，确定继续？',
-                {icon: 3, title: '确认安装'}, function (index) {
-                layer.close(index);
-                startInstall();
+            layui.use('layer', function () {
+                var layer = layui.layer;
+                var confirmMsg;
+                if (mode === 'upgrade') {
+                    confirmMsg = '即将下载并升级 Python ' + VERSION + '。<br>'
+                        + '下载源：' + sourceText + '<br>'
+                        + '升级完成后 jieenv 会自动验证新版本。<br>'
+                        + '确定继续？';
+                } else {
+                    confirmMsg = '即将下载并安装 Python ' + VERSION + ' 到 ' + installDir + '。<br>'
+                        + '下载源：' + sourceText + '<br>'
+                        + '安装过程在后台执行，日志窗口可实时查看进度，确定继续？';
+                }
+                layer.confirm(confirmMsg, {icon: 3, title: '确认' + action}, function (index) {
+                    layer.close(index);
+                    startInstall();
+                });
             });
         });
-    });
+    }
 
     function startInstall() {
         var $btn = $('#btn-start-install');
         $btn.prop('disabled', true);
+        var mode = $('#opt-mode').val() || 'install';
+        var actionText = isUpgrade ? '升级' : '安装';
 
-        $.post('{% url "python_installer:api_install_start" %}', {
+        var postData = {
             version: VERSION,
-            install_dir: $('#opt-install-dir').val(),
-            add_to_path: $('#opt-add-path').is(':checked') ? '1' : '0',
-            install_pip: $('#opt-install-pip').is(':checked') ? '1' : '0',
-            install_py: $('#opt-install-py').is(':checked') ? '1' : '0',
+            mode: mode,
             download_source: $('#opt-download-source').val(),
             csrfmiddlewaretoken: $('input[name=csrfmiddlewaretoken]').val()
-        }).done(function (res) {
+        };
+
+        if (mode === 'install') {
+            postData.install_dir = $('#opt-install-dir').val();
+            postData.add_to_path = $('#opt-add-path').is(':checked') ? '1' : '0';
+            postData.install_pip = $('#opt-install-pip').is(':checked') ? '1' : '0';
+            postData.install_py = $('#opt-install-py').is(':checked') ? '1' : '0';
+        }
+
+        $.post('{% url "python_installer:api_install_start" %}', postData).done(function (res) {
             if (!res || !res.success || !res.task_id) {
                 $btn.prop('disabled', false);
-                msg((res && res.message) || '创建安装任务失败', false);
+                msg((res && res.message) || '创建任务失败', false);
                 return;
             }
-            // 交给 jiecore 通用任务日志弹窗：黑底白字滚动日志 + 自动轮询
             JieTaskLog.open({
-                title: '下载并安装 Python ' + VERSION,
+                title: actionText + ' Python ' + VERSION,
                 taskId: res.task_id,
                 width: '640px',
                 height: '480px',
                 logHeight: 320,
                 onSuccess: function () {
-                    // 成功后给一个“返回环境列表”的跳转（JieTaskLog 内部已显示确定按钮）
                     setTimeout(function () { window.location.href = INDEX_URL; }, 300);
                 },
                 onFail: function (result) {
                     $btn.prop('disabled', false);
-                    var m = (result && result.message) || '安装失败';
+                    var m = (result && result.message) || (isUpgrade ? '升级失败' : '安装失败');
                     msg(m, false);
                 }
             });

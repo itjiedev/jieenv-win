@@ -33,4 +33,11 @@ urlpatterns = [
     path('api/snapshot/<str:project_id>/', views.api_snapshot_json, name='api_snapshot_json'),
     path('api/health/check/', views.api_health_check, name='api_health_check'),
     path('api/binding/edit/', views.api_edit_binding, name='api_edit_binding'),
+
+    path('workspaces/', views.WorkspaceManagerView.as_view(), name='workspace_manager'),
+    path('api/workspace/add/', views.api_workspace_add, name='api_workspace_add'),
+    path('api/workspace/remove/', views.api_workspace_remove, name='api_workspace_remove'),
+    path('api/workspace/update/', views.api_workspace_update, name='api_workspace_update'),
+    path('api/workspace/set-default/', views.api_workspace_set_default, name='api_workspace_set_default'),
+    path('api/workspace/list/', views.api_workspace_list, name='api_workspace_list'),
 ]

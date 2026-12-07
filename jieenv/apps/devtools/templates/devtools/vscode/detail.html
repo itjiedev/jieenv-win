@@ -2,6 +2,7 @@
 {% load static %}
 
 {% block js_code %}
+<script src="{% static 'devtools/js/devtools.js' %}"></script>
 <script>
 layui.use(['layer', 'jquery', 'util'], function () {
   var layer = layui.layer, $ = layui.$, util = layui.util;
@@ -23,35 +24,6 @@ layui.use(['layer', 'jquery', 'util'], function () {
             layer.close(load);
             layer.alert('网络异常，探测失败', { icon: 2 });
           });
-       },
-
-       startVscode: function () {
-         // 启动 VSCode：后端登记 jiecore.tasks 后台任务并回传 task_id，
-         // 前端用 JieTaskLog 弹日志窗轮询（走 jiecore 通用任务状态接口）
-         $.post('{% url "devtools:api_start_vscode" %}', {}).done(function (res) {
-           if (!res || !res.success) {
-             layer.msg((res && res.message) || '启动 VSCode 失败', { icon: 2, time: 4000 });
-             return;
-           }
-           JieTaskLog.open({
-             title: '启动 VSCode',
-             taskId: res.task_id,
-             onSuccess: function () {},
-             onFail: function (result) {
-               layer.msg((result && result.message) || 'VSCode 启动失败', { icon: 2, time: 5000 });
-             }
-           });
-         }).fail(function (xhr) {
-           var msg;
-           if (!xhr || !xhr.status) {
-             msg = '无法连接后台服务，请确认服务仍在运行后重试';
-           } else if (xhr.status === 403) {
-             msg = '请求被拒绝（CSRF 校验未通过），请刷新页面后重试';
-           } else {
-             msg = '启动请求失败（HTTP ' + xhr.status + '）';
-           }
-           layer.msg(msg, { icon: 2, time: 4000 });
-         });
        },
 
        resetDefault: function () {
@@ -93,13 +65,15 @@ layui.use(['layer', 'jquery', 'util'], function () {
         <div class="row align-items-center">
             <div class="col-md-1">
                 <div style="width: 54px; height: 54px">
-                    <img src="{% static 'devtools/vscode.svg' %}" style="width: 50px; height: 50px">
+                    <img src="{% static 'devtools/tools-img/vscode.svg' %}" style="width: 50px; height: 50px">
                 </div>
             </div>
-            <div class="col-md-8 text-bold text-primary"><h4>{{ vscode.DisplayName }}</h4></div>
-            <div class="col-md-3">
-                <button class="btn btn-primary" lay-on="startVscode">启动 VSCode</button>
-                <button class="btn btn-success float-right" lay-on="reDetect">重新探测</button>
+            <div class="col-md-8 text-bold text-info"><h4>{{ vscode.DisplayName }}</h4></div>
+            <div class="col-md-3 d-flex justify-content-end gap-2 flex-wrap">
+                <button class="btn btn-primary btn-sm" lay-on="startTool"
+                        data-api-start="{% url 'devtools:api_start_vscode' %}"
+                        data-tool-label="VSCode">启动 VSCode</button>
+                <button class="btn btn-success btn-sm ml-2" lay-on="reDetect">重新探测</button>
             </div>
         </div>
     </div>

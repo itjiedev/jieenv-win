@@ -2,7 +2,6 @@
 python_archive 扩展钩子注册（贡献者视角）
 
 向 python_main.envs 扩展点注册"独立版本"Tab；
-向 python_main.clear_cache 扩展点注册本应用的清理缓存接口；
 向 python_main.pip_envs 扩展点注册 pip 环境解析器，供宿主通用 pip API 定位解释器；
 向 mainapp.home.environments 扩展点注册 Python 环境摘要行，供首页"环境总览"展示。
 """
@@ -19,22 +18,6 @@ def _archive_tab(context):
         'active': True,
         'content_url': reverse('python_archive:index'),
     }
-
-
-def _archive_clear_cache(context):
-    """注册本应用的清理缓存端点：env_id 需与 _archive_tab 的 tab_id 一致。"""
-    return {
-        'env_id': 'archive',
-        'endpoint': reverse('python_archive:api_clear_cache'),
-        'label': '清理独立版本模式下载缓存',
-        'confirm_text': (
-            '确定要清理缓存吗？</br>'
-            '将清空"独立版本模式"应用的临时文件（如已下载的 Python 压缩包），'
-            '<span class="text-muted">不影响已安装的 Python 环境。</span>'
-        ),
-    }
-
-
 def _archive_pip_env(context):
     """注册本应用的 pip 环境解析器（python_main.pip_envs 扩展点）。
 
@@ -92,13 +75,6 @@ def register():
         _archive_tab,
         app_name='python_archive',
         description='在 Python 环境管理页注册"独立版本"Tab',
-        sort=20,
-    )
-    register_hook(
-        'python_main.clear_cache',
-        _archive_clear_cache,
-        app_name='python_archive',
-        description='为"独立版本"Tab 提供自定义清理缓存端点',
         sort=20,
     )
     register_hook(

@@ -2,41 +2,43 @@
 {% load static %}
 
 {% block js_code %}
+<script src="{% static 'devtools/js/devtools.js' %}"></script>
 <script>
-layui.use(['layer', 'jquery', 'util'], function () {
-    var layer = layui.layer, $ = layui.$, util = layui.util;
+layui.use(['layer', 'jquery'], function () {
+    var layer = layui.layer, $ = layui.$;
 
-    util.on('lay-on', {
-        startTool: function () {
-            var url = $(this).data('api-start');
-            var label = $(this).data('tool-label') || '';
-            if (!url) {
-                layer.msg('该工具暂不支持启动', { icon: 0, time: 2000 });
+    var $search = $('#toolSearchInput');
+    var $reset = $('#toolSearchReset');
+    var $empty = $('#toolSearchEmpty');
+
+    function doFilter() {
+        var q = $.trim($search.val()).toLowerCase();
+        var cards = $('.tool-card');
+        var visibleCount = 0;
+        cards.each(function () {
+            var $c = $(this);
+            var el = this;
+            if (!q) {
+                el.style.setProperty('display', '', 'important');
+                visibleCount++;
                 return;
             }
-            var loadIndex = layer.load(2, { shade: 0.2 });
-            $.post(url, {}).done(function (res) {
-                layer.close(loadIndex);
-                if (!res || !res.success) {
-                    layer.msg((res && res.message) || '启动失败', { icon: 2, time: 4000 });
-                    return;
-                }
-                layer.msg(label + ' 启动中…', { icon: 1, time: 1500 });
-                if (res.task_id && window.JieTaskLog) {
-                    JieTaskLog.open({
-                        title: '启动 ' + label,
-                        taskId: res.task_id,
-                        onSuccess: function () {},
-                        onFail: function () {}
-                    });
-                }
-            }).fail(function (xhr) {
-                layer.close(loadIndex);
-                var msg = (!xhr || !xhr.status) ? '无法连接后台服务' :
-                          (xhr.status === 403 ? 'CSRF 校验未通过' : '启动请求失败 (HTTP ' + xhr.status + ')');
-                layer.msg(msg, { icon: 2, time: 4000 });
-            });
-        }
+            var label = ($c.data('tool-label') || '').toLowerCase();
+            var id = ($c.data('tool-id') || '').toLowerCase();
+            if (label.indexOf(q) >= 0 || id.indexOf(q) >= 0) {
+                el.style.setProperty('display', '', 'important');
+                visibleCount++;
+            } else {
+                el.style.setProperty('display', 'none', 'important');
+            }
+        });
+        $empty.toggle(!!q && visibleCount === 0);
+    }
+
+    $search.on('input', doFilter);
+    $reset.on('click', function () {
+        $search.val('').focus();
+        doFilter();
     });
 
     $('#cleanupDownloadsBtn').on('click', function () {
@@ -63,7 +65,7 @@ layui.use(['layer', 'jquery', 'util'], function () {
 {% endblock %}
 
 {% block page_content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <ul class="nav nav-pills flex-wrap mb-0">
         <li class="nav-item">
             <a class="nav-link{% if not active_cat %} active{% endif %}" href="{% url 'devtools:index' %}">全部</a>
@@ -82,10 +84,25 @@ layui.use(['layer', 'jquery', 'util'], function () {
     </button>
 </div>
 
+<div class="row mb-3">
+    <div class="col-md-3 input-group input-group-sm">
+        <input id="toolSearchInput" type="text" class="form-control" placeholder="搜索工具..." />
+        <span class="input-group-append">
+<!--            <button id="toolSearchBtn" class="btn btn-secondary btn-flat" type="button" title="搜索">-->
+<!--                <i class="fas fa-search fa-sm"></i>-->
+<!--            </button>-->
+            <button id="toolSearchReset" class="btn btn-outline-secondary  btn-flat" type="button" title="重置">
+                <i class="fas fa-undo fa-sm"></i>
+            </button>
+        </span>
+    </div>
+</div>
+
 {% if display_tools %}
-<div class="row">
+<div class="row" id="toolCardRow">
     {% for tool in display_tools %}
-    <div class="col-12 col-sm-6 col-md-4 d-flex align-items-stretch flex-column">
+    <div class="col-12 col-sm-6 col-md-4 d-flex align-items-stretch flex-column tool-card"
+         data-tool-label="{{ tool.label }}" data-tool-id="{{ tool.tool_id }}">
         <div class="card">
             <div class="card-body">
                 <div class="row">
@@ -139,4 +156,11 @@ layui.use(['layer', 'jquery', 'util'], function () {
     </div>
 </div>
 {% endif %}
+
+<div id="toolSearchEmpty" class="card" style="display:none;">
+    <div class="card-body text-center text-muted py-5">
+        <i class="fas fa-search fa-3x mb-3"></i>
+        <p>没有匹配的工具</p>
+    </div>
+</div>
 {% endblock %}

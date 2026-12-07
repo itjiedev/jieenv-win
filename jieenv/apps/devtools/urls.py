@@ -18,6 +18,11 @@ from apps.devtools.views.dbeaver_views import (
     api_dbeaver_info_refresh, api_fetch_dbeaver_latest, api_dbeaver_check_dir,
     api_dbeaver_reset,
 )
+from apps.devtools.views.git_views import (
+    GitVersionsView, GitInstallView, GitDetailView, GitUninstallView,
+    api_fetch_git_latest, api_git_install, api_git_uninstall,
+    api_git_check_dir, api_git_info_refresh, api_git_version_test,
+)
 
 app_name = 'devtools'
 
@@ -65,6 +70,19 @@ urlpatterns = [
     path('api/dbeaver/uninstall/', api_dbeaver_uninstall, name='api_dbeaver_uninstall'),
     path('api/dbeaver/check-dir/', api_dbeaver_check_dir, name='api_dbeaver_check_dir'),
     path('api/dbeaver/reset/', api_dbeaver_reset, name='api_dbeaver_reset'),
+
+    # Git for Windows
+    path('git/versions/', GitVersionsView.as_view(), name='git_versions'),
+    path('git/install/', GitInstallView.as_view(), name='git_install'),
+    path('git/detail/', GitDetailView.as_view(), name='git_detail'),
+    path('git/uninstall/', GitUninstallView.as_view(), name='git_uninstall'),
+
+    path('api/git/latest/refresh/', api_fetch_git_latest, name='api_fetch_git_latest'),
+    path('api/git/install/', api_git_install, name='api_git_install'),
+    path('api/git/uninstall/', api_git_uninstall, name='api_git_uninstall'),
+    path('api/git/check-dir/', api_git_check_dir, name='api_git_check_dir'),
+    path('api/git/info/refresh/', api_git_info_refresh, name='api_git_info_refresh'),
+    path('api/git/version-test/', api_git_version_test, name='api_git_version_test'),
 
     path('api/cleanup_downloads/', api_cleanup_downloads, name='api_cleanup_downloads'),
 ]

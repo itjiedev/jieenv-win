@@ -16,7 +16,6 @@ JSON API:
 - api_rename              修改安装记录名称
 - api_open_terminal       以解释器目录为工作目录打开 cmd
 - api_uninstall_gui       创建后台卸载任务
-- api_clear_cache         清空本应用 tmp 目录
 - api_download_sources    列出可选下载源与当前默认
 - api_set_download_source 保存默认下载源
 - api_settings_save       保存应用配置
@@ -569,70 +568,7 @@ def api_import_installed(request):
     return JsonResponse(result)
 
 
-# ── 缓存清理 ────────────────────────────
-
-def _path_size(path: pathlib.Path) -> int:
-    """递归统计文件或目录占用字节数"""
-    try:
-        if path.is_file() or path.is_symlink():
-            return path.stat().st_size
-        total = 0
-        for root, _dirs, files in os.walk(path):
-            for name in files:
-                try:
-                    total += os.path.getsize(os.path.join(root, name))
-                except OSError:
-                    pass
-        return total
-    except OSError:
-        return 0
-
-
-def _human_size(num: int) -> str:
-    """字节数格式化为易读字符串"""
-    size = float(num)
-    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
-        if size < 1024 or unit == 'TB':
-            return f'{size:.0f} {unit}' if unit == 'B' else f'{size:.1f} {unit}'
-        size /= 1024
-    return f'{size:.1f} TB'
-
-
 @require_POST
-def api_clear_cache(request):
-    """清空 python_archive 应用的 tmp 目录下的全部内容。"""
-    removed_count = 0
-    freed = 0
-    errors = []
-    tmp_dir = pathlib.Path(TMP_DIR)
-    if tmp_dir.exists():
-        for entry in list(tmp_dir.iterdir()):
-            try:
-                freed += _path_size(entry)
-                if entry.is_dir() and not entry.is_symlink():
-                    shutil.rmtree(entry)
-                else:
-                    entry.unlink()
-                removed_count += 1
-            except OSError as e:
-                errors.append(f'{entry.name}: {e}')
-                logger.warning('清理缓存失败 %s: %s', entry, e)
-    if errors:
-        return JsonResponse({
-            'success': False,
-            'message': f'部分文件清理失败：{"；".join(errors)}',
-        })
-    if removed_count == 0:
-        return JsonResponse({'success': True, 'message': '缓存目录已为空，无需清理'})
-    return JsonResponse({
-        'success': True,
-        'message': f'已清空独立版本模式应用缓存目录，共删除 {removed_count} 项，释放 {_human_size(freed)}',
-    })
-
-
-# ── 下载源管理 ────────────────────────────────
-
-@require_GET
 def api_download_sources(request):
     """列出全部可选下载源与当前持久化默认。"""
     return JsonResponse({

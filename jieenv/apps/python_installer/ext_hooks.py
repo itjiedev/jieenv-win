@@ -2,8 +2,6 @@
 python_installer 扩展钩子注册（贡献者视角）
 
 向 python 应用的 python.env.tabs 扩展点注册"安装程序"Tab；
-向 python.clear_cache 扩展点注册本应用的清理缓存接口，
-当用户处于"安装程序"Tab 时，顶部"清理缓存"按钮会命中本应用而非宿主 python 应用。
 向 mainapp.home.environments 扩展点注册 Python 环境摘要行，供首页"环境总览"展示。
 """
 from django.urls import reverse
@@ -18,22 +16,6 @@ def _installer_tab(context):
         'active': True,
         'content_url': reverse('python_installer:index'),
     }
-
-
-def _installer_clear_cache(context):
-    """注册本应用的清理缓存端点：env_id 需与 _installer_tab 的 tab_id 一致。"""
-    return {
-        'env_id': 'installer',
-        'endpoint': reverse('python_installer:api_clear_cache'),
-        'label': '清理安装程序模式下载缓存',
-        'confirm_text': (
-            '确定要清理缓存吗？</br>'
-            '将清空“安装程序”应用的临时文件（如已下载的 Python 安装包），'
-            '<span class="text-muted">不影响已安装的 Python 环境。</span>'
-        ),
-    }
-
-
 def _installer_pip_env(context):
     """注册本应用的 pip 环境解析器（python_main.pip_envs 扩展点）。
 
@@ -97,13 +79,6 @@ def register():
         _installer_tab,
         app_name='python_installer',
         description='在 Python 环境管理页注册"安装程序"Tab',
-        sort=10,
-    )
-    register_hook(
-        'python_main.clear_cache',
-        _installer_clear_cache,
-        app_name='python_installer',
-        description='为"安装程序"Tab 提供自定义清理缓存端点',
         sort=10,
     )
     register_hook(

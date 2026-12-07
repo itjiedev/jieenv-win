@@ -1,0 +1,206 @@
+{% extends "layout_main.html" %}
+
+{% block page_content %}
+<div class="container-fluid py-3">
+
+    <div class="card">
+        <div class="card-header">
+            <div class="d-flex justify-content-between align-items-center w-100">
+                <span><i class="fa-solid fa-folder-tree"></i> <strong>工作区配置</strong></span>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-add-ws">
+                    <i class="fa-solid fa-plus"></i> 添加工作区
+                </button>
+            </div>
+        </div>
+        <div class="card-body p-0">
+            <table class="table table-hover mb-0">
+                <thead class="thead-light">
+                    <tr>
+                        <th style="width:60px">默认</th>
+                        <th style="width:160px">名称</th>
+                        <th>路径</th>
+                        <th style="width:200px" class="text-center">操作</th>
+                    </tr>
+                </thead>
+                <tbody id="ws-list">
+                    {% for ws in workspaces %}
+                    <tr data-ws-id="{{ ws.id }}">
+                        <td>
+                            {% if ws.is_default %}
+                            <span class="badge badge-success"><i class="fa-solid fa-check"></i> 默认</span>
+                            {% else %}
+                            <button type="button" class="btn btn-outline-secondary btn-xs btn-set-default" data-id="{{ ws.id }}">
+                                设默认
+                            </button>
+                            {% endif %}
+                        </td>
+                        <td class="ws-name">{{ ws.name }}</td>
+                        <td>
+                            <span class="ws-path text-muted" title="{{ ws.path }}">{{ ws.path }}</span>
+                            {% if not ws.path or not ws.path|default_if_none:"" %}
+                            <span class="text-danger small"><i class="fa-solid fa-triangle-exclamation"></i> 路径无效</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-left">
+                            <button type="button" class="btn btn-outline-primary btn-sm btn-edit-ws" data-id="{{ ws.id }}">
+                                <i class="fa-solid fa-pen"></i> 编辑
+                            </button>
+                            {% if workspaces|length > 1 and not ws.is_default %}
+                            <button type="button" class="btn btn-outline-danger btn-sm btn-remove-ws" data-id="{{ ws.id }}" data-name="{{ ws.name }}">
+                                <i class="fa-solid fa-trash"></i> 删除
+                            </button>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="d-flex justify-content-between mt-3">
+        <a href="{% url 'project_mgmt:index' %}" class="btn btn-secondary">
+            <i class="fa-solid fa-arrow-left"></i> 返回项目列表
+        </a>
+    </div>
+
+</div>
+{% endblock %}
+
+{% block js_code %}
+<script>
+function reloadPage() {
+    window.location.reload();
+}
+
+$('#btn-add-ws').on('click', function() {
+    showWsForm(null);
+});
+
+$(document).on('click', '.btn-edit-ws', function() {
+    var id = $(this).data('id');
+    var row = $(this).closest('tr');
+    showWsForm({
+        id: id,
+        name: row.find('.ws-name').text().trim(),
+        path: row.find('.ws-path').text().trim(),
+    });
+});
+
+$(document).on('click', '.btn-set-default', function() {
+    var id = $(this).data('id');
+    $.post('{% url "project_mgmt:api_workspace_set_default" %}', {ws_id: id}, function(resp) {
+        if (resp.ok) {
+            layui.layer.msg('已设为默认', {icon: 1});
+            reloadPage();
+        } else {
+            layui.layer.msg(resp.error || '操作失败', {icon: 2});
+        }
+    }).fail(function() { layui.layer.msg('请求失败', {icon: 2}); });
+});
+
+$(document).on('click', '.btn-remove-ws', function() {
+    var id = $(this).data('id');
+    var name = $(this).data('name');
+    layui.layer.confirm(
+        '确定要删除工作区 "<strong>' + name + '</strong>" 吗？<br><br><span class="text-warning"><i class="fa-solid fa-circle-info"></i> 此操作仅删除工作区配置记录，<strong>不会</strong>删除磁盘上的实际目录和文件。</span>',
+        {icon: 3, title: '删除工作区配置', btn: ['删除配置', '取消']},
+        function(idx) {
+            $.post('{% url "project_mgmt:api_workspace_remove" %}', {ws_id: id}, function(resp) {
+                if (resp.ok) {
+                    layui.layer.close(idx);
+                    layui.layer.msg('已删除', {icon: 1});
+                    reloadPage();
+                } else {
+                    layui.layer.msg(resp.error || '删除失败', {icon: 2});
+                }
+            }).fail(function() { layui.layer.msg('请求失败', {icon: 2}); });
+        }
+    );
+});
+
+function showWsForm(wsData) {
+    var isEdit = !!wsData;
+    var title = isEdit ? '编辑工作区名称' : '添加工作区';
+    var html;
+    if (isEdit) {
+        html =
+            '<div class="p-3">' +
+                '<div class="form-group mb-2">' +
+                    '<label class="small">名称</label>' +
+                    '<input type="text" id="ws-name-input" class="form-control" placeholder="如：Python 项目">' +
+                '</div>' +
+                '<div class="small text-muted mt-2"><i class="fa-solid fa-circle-info"></i> 路径不可在此修改，如需更换路径请删除后重新添加。</div>' +
+            '</div>';
+    } else {
+        html =
+            '<div class="p-3">' +
+                '<div class="form-group mb-2">' +
+                    '<label class="small">名称</label>' +
+                    '<input type="text" id="ws-name-input" class="form-control" placeholder="如：Python 项目">' +
+                '</div>' +
+                '<div class="form-group mb-0">' +
+                    '<label class="small">路径</label>' +
+                    '<div class="input-group">' +
+                        '<input type="text" id="ws-path-input" class="form-control" placeholder="选择目录路径">' +
+                        '<div class="input-group-append">' +
+                            '<button type="button" class="btn btn-outline-primary" id="ws-pick-btn"><i class="fa-solid fa-folder-open"></i></button>' +
+                        '</div>' +
+                    '</div>' +
+                '</div>' +
+            '</div>';
+    }
+
+    var layerIdx = layui.layer.open({
+        type: 1,
+        title: title,
+        area: ['480px', 'auto'],
+        content: html,
+        btn: ['保存', '取消'],
+        success: function(layero) {
+            if (isEdit) {
+                layero.find('#ws-name-input').val(wsData.name);
+            }
+            if (!isEdit) {
+                layero.find('#ws-pick-btn').on('click', function() {
+                    if (typeof JieDirPicker !== 'undefined') {
+                        JieDirPicker.open({
+                            initialPath: layero.find('#ws-path-input').val() || 'D:/',
+                            onSelect: function(path) {
+                                layero.find('#ws-path-input').val(path);
+                            }
+                        });
+                    } else {
+                        layui.layer.alert('目录选择器未加载');
+                    }
+                });
+            }
+        },
+        yes: function(idx, layero) {
+            var name = (layero.find('#ws-name-input').val() || '').trim();
+            if (!name) { layui.layer.msg('请输入名称', {icon: 2}); return; }
+
+            var url = isEdit ? '{% url "project_mgmt:api_workspace_update" %}' : '{% url "project_mgmt:api_workspace_add" %}';
+            var postData = { name: name };
+            if (isEdit) {
+                postData.ws_id = wsData.id;
+            } else {
+                var path = (layero.find('#ws-path-input').val() || '').trim();
+                if (!path) { layui.layer.msg('请选择路径', {icon: 2}); return; }
+                postData.path = path;
+            }
+
+            $.post(url, postData, function(resp) {
+                if (resp.ok) {
+                    layui.layer.close(idx);
+                    layui.layer.msg(isEdit ? '已更新名称' : '已添加', {icon: 1});
+                    reloadPage();
+                } else {
+                    layui.layer.msg(resp.error || '操作失败', {icon: 2});
+                }
+            }).fail(function() { layui.layer.msg('请求失败', {icon: 2}); });
+        }
+    });
+}
+</script>
+{% endblock %}

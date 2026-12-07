@@ -131,7 +131,7 @@ def get_dbeaver_latest_all(refresh: bool = False, allow_fetch: bool = True) -> d
     cache = _latest_cache.read() or {}
     if not refresh and cache and not is_cache_expired(cache.get('fetched_at', '')):
         return cache
-    if not refresh and not cache and not allow_fetch:
+    if not refresh and not allow_fetch:
         return {}
     try:
         info = fetch_dbeaver_latest()

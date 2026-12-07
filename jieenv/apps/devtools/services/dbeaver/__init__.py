@@ -6,7 +6,7 @@ def register_devtool():
         'label': 'DBeaver',
         'category': 'db',
         'sort': 30,
-        'icon_static': 'devtools/dbeaver-beaver.png',
+        'icon_static': 'devtools/tools-img/dbeaver-beaver.png',
         'official_url': 'https://dbeaver.io/download/',
         'detail_viewname': 'devtools:dbeaver_detail',
         'install_viewname': 'devtools:dbeaver_versions',

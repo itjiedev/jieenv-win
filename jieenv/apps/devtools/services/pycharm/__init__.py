@@ -6,7 +6,7 @@ def register_devtool():
         'label': 'PyCharm',
         'category': 'ide',
         'sort': 10,
-        'icon_static': 'devtools/pycharm.svg',
+        'icon_static': 'devtools/tools-img/pycharm.svg',
         'official_url': 'https://www.jetbrains.com/zh-cn/pycharm/download/other/',
         'detail_viewname': 'devtools:pycharm_detail',
         'install_viewname': 'devtools:pycharm_versions',

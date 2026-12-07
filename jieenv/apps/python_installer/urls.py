@@ -64,5 +64,4 @@ urlpatterns = [
     path('api/toggle-lock/', views.api_toggle_lock, name='api_toggle_lock'),
 
     # 供 python 应用顶部“清理缓存”按钮在本 Tab 激活时调用
-    path('api/clear-cache/', views.api_clear_cache, name='api_clear_cache'),
 ]

@@ -66,30 +66,11 @@ class PythonMixin(AppMixin):
             app_base = base[:last_slash] + '/' if last_slash > 0 else base + '/'
             env['is_current'] = path.startswith(app_base)
 
-        # 收集子应用注册的“清理缓存”配置（python.clear_cache 扩展点）：
-        # 贡献者返回 {env_id, endpoint, label?, confirm_text?}，按 env_id 挂到对应 env 上；
-        # 未注册的 env 走 python 应用默认的 api_clear_cache。
-        # clear_cache_cfgs = call_hooks('python_main.clear_cache',
-        #                               context={'request': self.request})
-        # clear_cache_by_env = {}
-        # for cfg in clear_cache_cfgs:
-        #     if isinstance(cfg, dict) and cfg.get('env_id') and cfg.get('endpoint'):
-        #         clear_cache_by_env[cfg['env_id']] = cfg
-        # for env in envs:
-        #     cfg = clear_cache_by_env.get(env.get('tab_id'))
-        #     if cfg:
-        #         env['clear_cache_url'] = cfg['endpoint']
-        #         env['clear_cache_label'] = cfg.get('label') or '清理下载缓存'
-        #         env['clear_cache_confirm_text'] = cfg.get('confirm_text') or ''
         context['envs'] = envs
-
-        # 顶部“清理缓存”按钮的目标：当前激活 env 若注册了自定义清理则用之，
-        # 否则回退到 python 应用默认接口（清空 tmp/python/）
-        active_env = next((e for e in envs if e.get('is_current')), None) or {}
         context['active_clear_cache'] = {
-            'url': active_env.get('clear_cache_url') or reverse('python_main:api_clear_cache'),
-            'label': active_env.get('clear_cache_label') or '清理下载缓存',
-            'confirm_text': active_env.get('clear_cache_confirm_text') or '',
+            'url': reverse('python_main:api_clear_cache'),
+            'label': '清理下载缓存',
+            'confirm_text': '',
         }
 
         return context

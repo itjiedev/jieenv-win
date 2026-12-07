@@ -45,6 +45,8 @@ def _home_environments(context):
             envs = cache.get_envs_cache(distro_id)
         if envs is None:
             envs = conda_ops.list_envs(inst.get('conda_bat', ''))
+            if distro_id:
+                cache.set_envs_cache(distro_id, envs)
         total_envs += len(envs)
         distro_names.append(
             inst.get('name', '')

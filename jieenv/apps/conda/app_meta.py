@@ -2,7 +2,7 @@ meta = {
     # 基础信息
     'app_name': 'conda',
     'display_name': 'Conda管理',
-    'version': '1.2.7',
+    'version': '1.2.8',
     'description': 'conda系列的安装、conda环境的管理',
     'is_root': False,
     "is_enabled": True,

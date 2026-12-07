@@ -2,11 +2,11 @@
 {% load static %}
 
 {% block js_code %}
+<script src="{% static 'devtools/js/devtools.js' %}"></script>
 <script>
 layui.use(['layer', 'jquery', 'util'], function () {
   var layer = layui.layer, $ = layui.$, util = layui.util;
 
-  // 正确：用 util.on 监听 lay-on 属性
   util.on(
       'lay-on', {
         reDetect: function () {
@@ -14,7 +14,7 @@ layui.use(['layer', 'jquery', 'util'], function () {
           $.get("{% url 'devtools:api_pycharm_detail_refresh' %}", {}, function (res) {
             layer.close(load);
             if (res && (res.code === 0 || res.code === 200)) {
-              layer.msg('探测成功，正在刷新…', { icon: 1, time: 1000,shade: 0.3 }, function () {
+              layer.msg('探测成功，正在刷新…', { icon: 1, time: 1000, shade: 0.3 }, function () {
                 location.reload();
               });
             } else {
@@ -28,17 +28,17 @@ layui.use(['layer', 'jquery', 'util'], function () {
 
        resetDefault: function () {
             layer.confirm(
-                '<span class="text-bold text-blue">确定要重置吗？</span></br>重置将清除Pycharm所有第三方插件、项目列表，配置等数据！</br><spann style="color:red;">谨慎操作！！</span>',
-                { title: '重置警告',icon: 3 },
+                '<span class="text-bold text-blue">确定要重置吗？</span></br>重置将清除Pycharm所有第三方插件、项目列表，配置等数据！</br><span style="color:red;">谨慎操作！！</span>',
+                { title: '重置警告', icon: 3 },
                 function (index) {
               layer.close(index);
               var load = layer.load(2, {shade: 0.3, shadeClose: false});
               $.get('{% url "devtools:api_pycharm_reset" %}', {}, function (res) {
                     layer.close(load);
                     if (res && (res.code === 0 || res.code === 200)) {
-                      layer.alert(res.msg, { icon: 1,shade: 0.3 });
+                      layer.alert(res.msg, { icon: 1, shade: 0.3 });
                     } else {
-                      layer.alert((res && res.msg) || '重置初始化失败，请稍后重试', { icon: 2, shade:0.3 });
+                      layer.alert((res && res.msg) || '重置初始化失败，请稍后重试', { icon: 2, shade: 0.3 });
                     }
               }, 'json').fail(function () {
                 layer.close(load);
@@ -64,12 +64,15 @@ layui.use(['layer', 'jquery', 'util'], function () {
         <div class="row align-items-center">
             <div class="col-md-1">
                 <div style="width: 54px; height: 54px">
-<img src="{% static 'devtools/pycharm.svg' %}" style="width: 50px; height: 50px">
+<img src="{% static 'devtools/tools-img/pycharm.svg' %}" style="width: 50px; height: 50px">
                 </div>
             </div>
-            <div class="col-md-9 text-bold text-primary"><h4>{{ pycharm.DisplayName }}</h4></div>
-            <div class="col-md-2">
-                <button class="btn btn-success float-right" lay-on="reDetect">重新探测</button>
+            <div class="col-md-8 text-bold text-info"><h4>{{ pycharm.DisplayName }}</h4></div>
+            <div class="col-md-3 d-flex justify-content-end gap-2 flex-wrap">
+                <button class="btn btn-primary btn-sm" lay-on="startTool"
+                        data-api-start="{% url 'devtools:api_start_pycharm' %}"
+                        data-tool-label="PyCharm">启动 PyCharm</button>
+                <button class="btn btn-success btn-sm ml-2" lay-on="reDetect">重新探测</button>
             </div>
         </div>
     </div>

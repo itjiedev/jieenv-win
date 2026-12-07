@@ -6,7 +6,7 @@ def register_devtool():
         'label': 'VSCode',
         'category': 'ide',
         'sort': 20,
-        'icon_static': 'devtools/vscode.svg',
+        'icon_static': 'devtools/tools-img/vscode.svg',
         'official_url': 'https://code.visualstudio.com/Download',
         'detail_viewname': 'devtools:vscode_detail',
         'install_viewname': 'devtools:vscode_versions',

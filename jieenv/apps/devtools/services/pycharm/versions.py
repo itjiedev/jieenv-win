@@ -170,12 +170,12 @@ def get_pycharm_versions(refresh: bool = False, limit_ver: int = 2016, allow_fet
                            '点"重新抓取"可从官网更新',
                 'versions': cached['versions'],
             }
-        if not allow_fetch and not cached:
+        if not allow_fetch:
             return {
                 'success': True,
                 'source': 'none',
                 'fetched_at': '',
-                'message': '尚无版本缓存，请点击下方按钮从官网抓取',
+                'message': '正在从官网抓取最新版本信息...',
                 'versions': {},
             }
     result = fetch_pycharm_versions(limit_ver)

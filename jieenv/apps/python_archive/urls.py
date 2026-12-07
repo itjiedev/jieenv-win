@@ -29,7 +29,6 @@ urlpatterns = [
     path('api/open-terminal/', views.api_open_terminal, name='api_open_terminal'),
     path('api/del-record/', views.api_del_record, name='api_del_record'),
     path('api/import/', views.api_import_installed, name='api_import_installed'),
-    path('api/clear-cache/', views.api_clear_cache, name='api_clear_cache'),
     path('api/download-sources/', views.api_download_sources, name='api_download_sources'),
     path('api/set-download-source/', views.api_set_download_source, name='api_set_download_source'),
     path('api/settings/save/', views.api_settings_save, name='api_settings_save'),

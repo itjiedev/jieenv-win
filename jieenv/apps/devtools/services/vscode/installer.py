@@ -82,10 +82,10 @@ def fetch_vscode_latest(installer_type: str = 'user') -> dict:
 
 def get_vscode_latest(installer_type: str = 'user', refresh: bool = False, allow_fetch: bool = True) -> dict:
     cache = _latest_cache.read() or {}
-    if not refresh and cache.get(installer_type):
-        if not is_cache_expired(cache[installer_type].get('fetched_at', '')):
-            return cache[installer_type]
-    if not refresh and not cache.get(installer_type) and not allow_fetch:
+    cached_item = cache.get(installer_type)
+    if not refresh and cached_item and not is_cache_expired(cached_item.get('fetched_at', '')):
+        return cached_item
+    if not refresh and not allow_fetch:
         return {}
     try:
         info = fetch_vscode_latest(installer_type)

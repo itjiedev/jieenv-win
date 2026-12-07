@@ -1,3 +1,12 @@
+v1.56.0
+- conda v1.2.8：首页 ext_hooks 补 envs 缓存回写，修复每次重跑 conda env list 卡顿
+- jiecore v1.42.1：修复 provider_catalog Timer daemon 参数写法，恢复所有 provider 注册
+- devtools v1.3.0：首页实时搜索框; 新增 Git for Windows 工具；4 个工具缓存 TTL 过期逻辑统一修复；PyCharm 详情页增加启动按钮；
+- python_main v1.22.1：清理 clear_cache 扩展点死代码，简化为统一清理 tmp/python_main 下载临时目录
+- python_installer v1.18.0：新增同 minor 系列 Python 自动升级功能（升级时从注册表读取真实安装路径验证，升级后清理旧版本记录）
+- project_mgmt v1.3.0：新增 workspace 工作区功能，项目创建向导支持指定工作目录
+- 依赖门槛同步上调：python_main/python_installer/python_archive/dbmysql/devtools 五应用 jiecore>=1.36.0 → >=1.42.1
+----------------------------------------
 v1.55.3
 - devtools v1.2.1->v1.2.2：版本信息缓存统一加 48 小时 TTL 过期检查，过期后自动重新抓取官方最新版本
 ----------------------------------------

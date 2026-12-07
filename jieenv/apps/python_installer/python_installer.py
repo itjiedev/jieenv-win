@@ -45,6 +45,107 @@ def _get_default_install_dir(version: str) -> str:
     return str(base_dir / f'Python{version}_installer')
 
 
+def _find_upgrade_target_dir(version: str) -> str:
+    """同 minor 系列升级时，找到旧版本的实际 install_dir。
+
+    优先从 storage 记录里拿，后备 detect_installed 注册表探测。
+    返回空串表示找不到（不应该出现，views.py 已前置校验过）。
+    """
+    target_minor = '.'.join(version.split('.')[:2])
+    target_tuple = tuple(int(x) for x in version.split('.'))
+
+    candidates = []
+
+    for record in storage.list_installed():
+        rec_ver = record.get('version', '')
+        if '.'.join(rec_ver.split('.')[:2]) == target_minor:
+            rec_tuple = tuple(int(x) for x in rec_ver.split('.'))
+            if rec_tuple < target_tuple:
+                candidates.append((rec_tuple, record.get('install_dir', '')))
+
+    if not candidates:
+        from .detect import detect_installed
+        for ver, info in detect_installed().items():
+            if '.'.join(ver.split('.')[:2]) == target_minor:
+                ver_tuple = tuple(int(x) for x in ver.split('.'))
+                if ver_tuple < target_tuple:
+                    candidates.append((ver_tuple, str(Path(info['path']).parent)))
+
+    if not candidates:
+        return ''
+    candidates.sort(key=lambda x: x[0])
+    return candidates[-1][1]
+
+
+def _find_exe_from_registry(version: str) -> str:
+    """从注册表 PythonCore 读取指定 minor 系列的 python.exe 路径。
+
+    升级完成后，Installer 原地覆盖旧版本目录并更新注册表；
+    此时我们传入的 install_dir 可能不是实际目录（Installer 忽略 TargetDir），
+    所以必须从注册表拿真实路径。
+    """
+    if os.name != 'nt':
+        return ''
+    try:
+        import winreg
+    except ImportError:
+        return ''
+
+    target_minor = '.'.join(version.split('.')[:2])
+    hives = [winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER]
+    subkeys = [
+        r'SOFTWARE\Python\PythonCore',
+        r'SOFTWARE\WOW6432Node\Python\PythonCore',
+    ]
+    for hive in hives:
+        for sub in subkeys:
+            try:
+                core = winreg.OpenKey(hive, sub)
+            except OSError:
+                continue
+            try:
+                idx = 0
+                while True:
+                    try:
+                        name = winreg.EnumKey(core, idx)
+                    except OSError:
+                        break
+                    idx += 1
+                    reg_minor = name.split('-')[0]
+                    if reg_minor != target_minor:
+                        continue
+                    try:
+                        with winreg.OpenKey(core, name + r'\InstallPath') as ip:
+                            install_dir, _ = winreg.QueryValueEx(ip, '')
+                        if install_dir:
+                            candidate = str(Path(install_dir) / 'python.exe')
+                            if Path(candidate).is_file():
+                                return candidate
+                    except OSError:
+                        continue
+            finally:
+                winreg.CloseKey(core)
+    return ''
+
+
+def _remove_same_minor_old_versions(version: str) -> None:
+    """升级完成后，清理 storage 里同 minor 系列比新版本旧的记录。
+
+    Python Installer 同系列升级是原地覆盖，旧版本记录已失效。
+    """
+    target_minor = '.'.join(version.split('.')[:2])
+    target_tuple = tuple(int(x) for x in version.split('.'))
+
+    for record in list(storage.list_installed()):
+        rec_ver = record.get('version', '')
+        if rec_ver == version:
+            continue
+        if '.'.join(rec_ver.split('.')[:2]) == target_minor:
+            rec_tuple = tuple(int(x) for x in rec_ver.split('.'))
+            if rec_tuple < target_tuple:
+                storage.remove_installed(rec_ver)
+
+
 def _download_launcher(url: str, version: str, on_progress=None) -> Path:
     """下载 py launcher MSI 安装包，返回本地文件路径。"""
     DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -191,20 +292,23 @@ def _download(url: str, version: str, on_progress=None) -> Path:
 
 
 def _install_exe(exe_path: Path, install_dir: str, add_to_path: bool = False,
-                 install_pip: bool = True, install_py: bool = True, on_progress=None) -> dict:
+                 install_pip: bool = True, install_py: bool = True,
+                 is_upgrade: bool = False, on_progress=None) -> dict:
     """
     执行 Python Installer 静默安装。
-    返回 {python_exe, uninstall_exe}
+
+    返回 {python_exe, uninstall_exe, install_dir}
+    升级模式下 python_exe 可能为空（Installer 忽略 TargetDir 原地覆盖），
+    由调用方通过 _find_exe_from_registry 兜底。
     """
     install_dir = Path(install_dir)
-    install_dir.mkdir(parents=True, exist_ok=True)
 
-    # 构建静默安装命令
-    # Include_pip=1 安装 pip，Include_test=0 不安装测试套件
-    # TargetDir 指定安装目录
+    if not is_upgrade:
+        install_dir.mkdir(parents=True, exist_ok=True)
+
     cmd = [
         str(exe_path),
-        '/passive',           # 静默安装
+        '/passive',
         f'TargetDir={install_dir}',
         f'Include_pip={1 if install_pip else 0}',
         f'Include_launcher={1 if install_py else 0}',
@@ -214,7 +318,10 @@ def _install_exe(exe_path: Path, install_dir: str, add_to_path: bool = False,
     ]
 
     if on_progress:
-        on_progress(f'开始安装到: {install_dir}')
+        if is_upgrade:
+            on_progress(f'开始升级（Installer 将原地覆盖旧版本目录）')
+        else:
+            on_progress(f'开始安装到: {install_dir}')
         on_progress('安装过程可能需要几分钟，请耐心等待...')
 
     try:
@@ -228,7 +335,6 @@ def _install_exe(exe_path: Path, install_dir: str, add_to_path: bool = False,
         err = (proc.stderr or b'').decode('utf-8', errors='replace')
 
         if proc.returncode != 0:
-            # 退出码 1638 = 同版本已安装
             if proc.returncode == 1638:
                 raise InstallError(
                     f'该版本 Python 已安装（退出码 1638），请先卸载旧版本或选择其他版本')
@@ -237,17 +343,14 @@ def _install_exe(exe_path: Path, install_dir: str, add_to_path: bool = False,
     except subprocess.TimeoutExpired:
         raise InstallError('安装超时（超过 10 分钟），请检查系统状态')
 
-    # 定位安装结果
     python_exe = install_dir / 'python.exe'
     if not python_exe.exists():
-        # 可能在 Scripts 或根目录
         for candidate in [install_dir / 'python.exe',
                           install_dir / 'Scripts' / 'python.exe']:
             if candidate.exists():
                 python_exe = candidate
                 break
 
-    # 查找卸载程序
     uninstall_exe = ''
     uninstall_dir = install_dir
     for pattern in ['uninstall.exe', f'python-{_version_no_dots_from_path(install_dir)}-amd64.exe']:
@@ -255,22 +358,27 @@ def _install_exe(exe_path: Path, install_dir: str, add_to_path: bool = False,
         if candidate.exists():
             uninstall_exe = str(candidate)
             break
-    # 也检查 InstallPath 下的卸载程序
-    if not uninstall_exe:
+    if not uninstall_exe and install_dir.exists():
         for f in install_dir.iterdir():
             if f.name.startswith('uninstall') and f.suffix == '.exe':
                 uninstall_exe = str(f)
                 break
 
-    if not python_exe.exists():
+    python_exe_str = str(python_exe) if python_exe.exists() else ''
+
+    if not python_exe_str and not is_upgrade:
         raise InstallError(f'安装完成但未找到 python.exe，请检查安装目录: {install_dir}')
 
     if on_progress:
-        on_progress(f'安装成功: {python_exe}')
+        if python_exe_str:
+            on_progress(f'安装成功: {python_exe_str}')
+        else:
+            on_progress('安装完成，正在从注册表验证...')
 
     return {
-        'python_exe': str(python_exe),
+        'python_exe': python_exe_str,
         'uninstall_exe': uninstall_exe,
+        'install_dir': str(install_dir),
     }
 
 
@@ -288,23 +396,27 @@ def run_install(options: dict, on_progress=None) -> dict:
         version, install_dir, add_to_path, install_pip, install_py,
         download_source,   # 可选，本次临时指定的下载源名（'auto'/None 表示走默认/自动）
         msi_url,           # 可选，显式直链；给出时跳过下载源解析（兼容旧调用）
+        mode,              # 'install'（默认）或 'upgrade'
     }
     返回 {success, python_exe, install_dir, version, download_source, exe_url}
     """
     version = options['version']
-    install_dir = options.get('install_dir') or _get_default_install_dir(version)
+    mode = options.get('mode', 'install')
+    is_upgrade = (mode == 'upgrade')
     add_to_path = options.get('add_to_path', False)
     install_pip = options.get('install_pip', True)
     install_py = options.get('install_py', True)
 
-    # 检查是否已安装
-    existing = storage.get_installed(version)
-    if existing:
-        raise InstallError(f'Python {version} 已安装到 {existing.get("install_dir")}，请先卸载')
+    if is_upgrade:
+        install_dir = _find_upgrade_target_dir(version)
+        if not install_dir:
+            raise InstallError(f'未检测到可升级的同系列旧版本安装目录')
+    else:
+        existing = storage.get_installed(version)
+        if existing:
+            raise InstallError(f'Python {version} 已安装到 {existing.get("install_dir")}，请先卸载')
+        install_dir = options.get('install_dir') or _get_default_install_dir(version)
 
-    # 1. 解析下载源与直链
-    #    显式 msi_url 优先（兼容旧调用方），否则走 python_download 的
-    #    "临时指定 > 持久化默认 > 自动探测" 解析链
     explicit_url = (options.get('msi_url') or '').strip()
     if explicit_url:
         exe_url = explicit_url
@@ -320,21 +432,42 @@ def run_install(options: dict, on_progress=None) -> dict:
         exe_url = resolved['exe_url']
         source_info = resolved['source']
 
-    # 2. 下载安装包
     exe_path = _download(exe_url, version, on_progress)
 
-    # 3. 执行安装
-    result = _install_exe(exe_path, install_dir, add_to_path, install_pip, install_py, on_progress)
+    if on_progress and is_upgrade:
+        on_progress(f'升级目标目录（旧版本原地覆盖）: {install_dir}')
 
-    # 4. 登记到 python_installer 的存储
-    #    尝试从注册表读取更多信息
+    result = _install_exe(exe_path, install_dir, add_to_path, install_pip, install_py,
+                          is_upgrade=is_upgrade, on_progress=on_progress)
+
+    python_exe = result['python_exe']
+    actual_install_dir = result['install_dir']
+
+    if is_upgrade and not python_exe:
+        python_exe = _find_exe_from_registry(version)
+        if python_exe:
+            actual_install_dir = str(Path(python_exe).parent)
+            if on_progress:
+                on_progress(f'注册表确认升级成功: {python_exe}')
+        else:
+            raise InstallError(
+                f'升级完成但无法验证新版本 {version} 的实际安装位置，'
+                f'请在 cmd 中运行 "py -0p" 查看系统探测结果')
+
+    actual_exe_path = Path(python_exe)
+    if not actual_exe_path.is_file():
+        raise InstallError(f'安装验证失败：python.exe 不存在于 {python_exe}')
+
+    if is_upgrade:
+        _remove_same_minor_old_versions(version)
+
     from .detect import _read_registry_detail
-    reg_info = _read_registry_detail(str(install_dir))
+    reg_info = _read_registry_detail(actual_install_dir)
     record = {
         'version': version,
-        'install_dir': str(install_dir),
-        'python_exe': result['python_exe'],
-        'uninstall_exe': result['uninstall_exe'],
+        'install_dir': actual_install_dir,
+        'python_exe': python_exe,
+        'uninstall_exe': result.get('uninstall_exe', '') or reg_info.get('uninstall_exe', ''),
         'download_source': source_info.get('name', ''),
         'exe_path': str(exe_path),
         'status': 'available',
@@ -345,8 +478,8 @@ def run_install(options: dict, on_progress=None) -> dict:
     return {
         'success': True,
         'version': version,
-        'python_exe': result['python_exe'],
-        'install_dir': install_dir,
+        'python_exe': python_exe,
+        'install_dir': actual_install_dir,
         'download_source': source_info.get('name', ''),
         'exe_url': exe_url,
     }

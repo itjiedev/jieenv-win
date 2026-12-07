@@ -15,7 +15,6 @@ JSON API:
 - api_add_path            清除旧 Python PATH 条目后将安装目录加入用户 PATH（前置）
 - api_open_terminal       以解释器目录为工作目录打开 cmd 命令行
 - api_uninstall_gui       创建后台卸载任务，返回 task_id 供 JieTaskLog 轮询
-- api_clear_cache         清空本应用 tmp 目录（供 python 应用顶部“清理缓存”按钮调用）
 - api_download_sources    列出可选下载源与当前默认
 - api_set_download_source 保存默认下载源
 """
@@ -123,15 +122,37 @@ class InstallOptionsView(InstallerMixin, TemplateView):
         context['entry'] = entry
         context['page_title'] = f'安装 Python {version}'
         context['default_install_dir'] = python_installer._get_default_install_dir(entry['major_minor'].replace('.',''))
-        # 下载源：全部可选项 + 当前持久化默认（None 表示自动探测）
         context['download_sources'] = python_download.list_sources()
-        context['current_source'] = python_download.get_default_source()  # None => auto
+        context['current_source'] = python_download.get_default_source()
         context['breadcrumb'] = [
             {'title': 'Python 环境管理', 'href': reverse('python_installer:index'), 'active': False},
             {'title': 'Python 版本', 'href': reverse('python_installer:version_list'), 'active': False},
             {'title': f'安装 Python {version}', 'href': None, 'active': True},
         ]
+        context['conflict'] = self._detect_same_minor_conflict(version)
         return context
+
+    @staticmethod
+    def _detect_same_minor_conflict(target_version: str) -> dict | None:
+        from .detect import detect_installed_versions
+        target_parts = target_version.split('.')
+        target_minor = '.'.join(target_parts[:2])
+        target_tuple = tuple(int(x) for x in target_parts)
+        same_minor = []
+        for installed in detect_installed_versions():
+            if '.'.join(installed.split('.')[:2]) == target_minor:
+                same_minor.append(installed)
+        if not same_minor:
+            return None
+        same_minor.sort(key=lambda v: tuple(int(x) for x in v.split('.')))
+        highest = same_minor[-1]
+        highest_tuple = tuple(int(x) for x in highest.split('.'))
+        if highest_tuple >= target_tuple:
+            return {'mode': 'block', 'existing': highest, 'minor': target_minor,
+                    'reason': f'检测到 Python {target_minor} 系列已安装 {highest}，不支持降级安装'}
+        oldest = same_minor[0]
+        return {'mode': 'upgrade', 'existing': oldest, 'minor': target_minor,
+                'reason': f'检测到同系列 Python {oldest}，将自动升级到 {target_version}'}
 
 
 # ── 下载源设置页 ────────────────────────────────
@@ -343,6 +364,7 @@ def api_install_start(request):
         install_py       '1'/'0'
         download_source  本次临时指定的下载源名（'auto'/空 表示走默认/自动探测）
         msi_url          可选，显式直链（兼容旧调用，给出时跳过下载源解析）
+        mode             'install'（默认）= 全新安装；'upgrade' = 同 minor 系列自动升级
     """
     version = request.POST.get('version', '').strip()
     install_dir = request.POST.get('install_dir', '').strip()
@@ -351,13 +373,32 @@ def api_install_start(request):
     install_py = request.POST.get('install_py', '') != '0'
     download_source = request.POST.get('download_source', '').strip()
     msi_url = request.POST.get('msi_url', '').strip()
+    mode = request.POST.get('mode', 'install').strip() or 'install'
 
     if not _VERSION_PARAM_RE.fullmatch(version):
         return JsonResponse({'success': False, 'message': '版本号格式不正确'})
+    if mode not in ('install', 'upgrade'):
+        return JsonResponse({'success': False, 'message': '安装模式不正确'})
     if msi_url and not msi_url.startswith('https://'):
         return JsonResponse({'success': False, 'message': '下载地址必须为 https 链接'})
-    if storage.get_installed(version):
+
+    if mode == 'install' and storage.get_installed(version):
         return JsonResponse({'success': False, 'message': f'Python {version} 已安装，请先卸载'})
+
+    if mode == 'upgrade':
+        from .detect import detect_installed_versions
+        if storage.get_installed(version):
+            return JsonResponse({'success': False, 'message': f'Python {version} 已安装，无需升级'})
+        target_minor = '.'.join(version.split('.')[:2])
+        same_minor_existing = []
+        for installed in detect_installed_versions():
+            if '.'.join(installed.split('.')[:2]) == target_minor:
+                installed_tuple = tuple(int(x) for x in installed.split('.'))
+                target_tuple = tuple(int(x) for x in version.split('.'))
+                if installed_tuple < target_tuple:
+                    same_minor_existing.append(installed)
+        if not same_minor_existing:
+            return JsonResponse({'success': False, 'message': f'未检测到可升级的 Python {target_minor} 系列旧版本'})
 
     options = {
         'version': version,
@@ -367,10 +408,12 @@ def api_install_start(request):
         'install_py': install_py,
         'download_source': download_source,
         'msi_url': msi_url,
+        'mode': mode,
     }
 
-    task = tasks.create_task('python_installer.install', meta={'version': version},
-                             title=f'安装 Python {version}')
+    title = f'升级 Python {version}' if mode == 'upgrade' else f'安装 Python {version}'
+    task = tasks.create_task('python_installer.install', meta={'version': version, 'mode': mode},
+                             title=title)
     tasks.run_in_thread(task, _install_worker, options)
     return JsonResponse({'success': True, 'task_id': task['task_id']})
 
@@ -382,6 +425,8 @@ def _install_worker(task, options):
     由 run_in_thread 统一置 error 状态。
     """
     version = options['version']
+    mode = options.get('mode', 'install')
+    is_upgrade = (mode == 'upgrade')
 
     def log(msg):
         # 每条日志同时刷新弹窗阶段文字：JieTaskLog 只展示 stage（不展示 progress 数值），
@@ -394,18 +439,22 @@ def _install_worker(task, options):
     def progress(pct, stage=None):
         tasks.set_progress(task, progress=pct, stage=stage)
 
+    verb = '升级' if is_upgrade else '安装'
     try:
-        progress(5, f'准备安装 Python {version}')
-        log(f'安装选项：目录={options.get("install_dir") or "(默认)"}, '
-            f'PATH={options["add_to_path"]}, pip={options["install_pip"]}, '
-            f'py={options["install_py"]}, 下载源={options.get("download_source") or "默认/自动"}')
+        progress(5, f'准备{verb} Python {version}')
+        if is_upgrade:
+            log(f'模式：同 minor 系列自动升级；安装路径由官方 Installer 自行决定；下载源={options.get("download_source") or "默认/自动"}')
+        else:
+            log(f'安装选项：目录={options.get("install_dir") or "(默认)"}, '
+                f'PATH={options["add_to_path"]}, pip={options["install_pip"]}, '
+                f'py={options["install_py"]}, 下载源={options.get("download_source") or "默认/自动"}')
 
         # run_install 内部按阶段回调 on_progress；这里用 stage 粗粒度推进度条，
         # 具体百分比由下载函数按已下载字节计算后通过 log 输出
         progress(10, '解析下载源')
         result = python_installer.run_install(options, on_progress=log)
 
-        progress(100, '安装完成')
+        progress(100, f'{verb}完成')
         # 安装程序可能向注册表 PATH 写入新条目（py launcher 目录 / PrependPath），
         # 刷新当前进程 PATH 以便跳转列表页后 py_launcher_installed() 能正确探测
         env_ops.refresh_process_path()
@@ -416,22 +465,21 @@ def _install_worker(task, options):
             logger.warning('安装后探测已安装失败: %s', e)
         tasks.set_result(task, {
             'success': True,
-            'message': f'Python {version} 安装成功',
+            'message': f'Python {version} {verb}成功',
             'python_exe': result.get('python_exe', ''),
             'install_dir': result.get('install_dir', ''),
             'download_source': result.get('download_source', ''),
         })
-        log_operation('python_installer', f'安装 Python {version}',
+        log_operation('python_installer', f'{verb} Python {version}',
                       detail=f'安装目录 {result.get("install_dir", "")}，解释器 {result.get("python_exe", "")}')
     except python_installer.InstallError as e:
-        # 可预期错误：写进 result 供前端展示，状态由 run_in_thread 置 error
         tasks.set_result(task, {'success': False, 'message': str(e)})
-        log_operation('python_installer', f'安装 Python {version}', success=False, detail=str(e))
+        log_operation('python_installer', f'{verb} Python {version}', success=False, detail=str(e))
         raise
     except Exception as e:
-        logger.exception('安装 Python %s 失败', version)
-        tasks.set_result(task, {'success': False, 'message': f'安装失败: {e}'})
-        log_operation('python_installer', f'安装 Python {version}', success=False, detail=str(e))
+        logger.exception('%s Python %s 失败', verb, version)
+        tasks.set_result(task, {'success': False, 'message': f'{verb}失败: {e}'})
+        log_operation('python_installer', f'{verb} Python {version}', success=False, detail=str(e))
         raise
 
 
@@ -649,74 +697,7 @@ def _py_launcher_worker(task, options):
         log(err_msg)
         tasks.set_result(task, {'success': False, 'message': err_msg})
         raise
-
-
-def _path_size(path: pathlib.Path) -> int:
-    """递归统计文件或目录占用字节数，出错按 0 处理。"""
-    try:
-        if path.is_file() or path.is_symlink():
-            return path.stat().st_size
-        total = 0
-        for root, _dirs, files in os.walk(path):
-            for name in files:
-                try:
-                    total += os.path.getsize(os.path.join(root, name))
-                except OSError:
-                    pass
-        return total
-    except OSError:
-        return 0
-
-
-def _human_size(num: int) -> str:
-    """字节数格式化为易读字符串。"""
-    size = float(num)
-    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
-        if size < 1024 or unit == 'TB':
-            return f'{size:.0f} {unit}' if unit == 'B' else f'{size:.1f} {unit}'
-        size /= 1024
-    return f'{size:.1f} TB'
-
-
 @require_POST
-def api_clear_cache(request):
-    """清空 python_installer 应用的 tmp 目录（tmp/python_installer/）下的全部内容。
-
-    仅清理下载缓存（如 downloads/ 内的 Python 安装包），不影响已安装的 Python 环境，
-    也不触碰 DATA_DIR 中的版本缓存与已安装记录。
-    """
-    removed_count = 0
-    freed = 0
-    errors = []
-    tmp_dir = pathlib.Path(TMP_DIR)
-    if tmp_dir.exists():
-        for entry in list(tmp_dir.iterdir()):
-            try:
-                freed += _path_size(entry)
-                if entry.is_dir() and not entry.is_symlink():
-                    shutil.rmtree(entry)
-                else:
-                    entry.unlink()
-                removed_count += 1
-            except OSError as e:
-                errors.append(f'{entry.name}: {e}')
-                logger.warning('清理缓存失败 %s: %s', entry, e)
-    if errors:
-        return JsonResponse({
-            'success': False,
-            'message': f'部分文件清理失败：{"；".join(errors)}',
-        })
-    if removed_count == 0:
-        return JsonResponse({'success': True, 'message': '缓存目录已为空，无需清理'})
-    return JsonResponse({
-        'success': True,
-        'message': f'已清空安装程序应用缓存目录，共删除 {removed_count} 项，释放 {_human_size(freed)}',
-    })
-
-
-# ── 下载源管理 ────────────────────────────────
-
-@require_GET
 def api_download_sources(request):
     """列出全部可选下载源与当前持久化默认。
 

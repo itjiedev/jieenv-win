@@ -281,7 +281,9 @@ def register_provider(provider_def: dict) -> str:
         _PROVIDERS[provider_key] = provider_def
         _PROVIDER_APP_INDEX[provider_key] = provider_def.get('app_name', '')
 
-    threading.Timer(3.0, lambda: _health_cache.refresh(provider_key), daemon=True).start()
+    _t = threading.Timer(3.0, lambda: _health_cache.refresh(provider_key))
+    _t.daemon = True
+    _t.start()
     _event_journal.append(event_bus.EVENT_PROVIDER_REGISTERED, {
         'provider_key': provider_key,
         'provider_def': provider_def,

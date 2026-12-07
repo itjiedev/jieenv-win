@@ -73,7 +73,7 @@ class DbeaverVersionsView(DevtoolsMixin, TemplateView):
             {'title': 'DBeaver 版本列表', 'href': None, 'active': True},
         ]
         try:
-            latest_all = get_dbeaver_latest_all(refresh=False, allow_fetch=True)
+            latest_all = get_dbeaver_latest_all(refresh=False, allow_fetch=False)
         except Exception:
             latest_all = {}
         has_data = bool(latest_all) and any(latest_all.values())

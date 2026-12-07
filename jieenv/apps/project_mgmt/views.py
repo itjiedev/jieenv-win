@@ -1,8 +1,9 @@
-import json
+﻿import json
 import logging
 import os
 import random
 import re
+
 
 from django.http import JsonResponse, HttpResponseRedirect
 from django.shortcuts import render
@@ -59,6 +60,8 @@ class IndexView(ProjectMgmtMixin, TemplateView):
             'page_title': '项目管理',
             'projects': ready,
             'q': keyword,
+            'workspaces': storage.list_workspaces(),
+            'default_ws': storage.get_default_workspace(),
         })
         return context
 
@@ -81,12 +84,16 @@ class CreateWizardView(ProjectMgmtMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        default_ws = storage.get_default_workspace()
+        default_base_dir = default_ws['path'] if default_ws else str(WORKSPACE_ROOT)
         context.update({
             'page_title': '创建项目',
             'templates': project_templates.get_all_templates(),
             'categories': project_templates.get_template_categories(),
             'workspace_root': str(WORKSPACE_ROOT),
-            'default_base_dir': str(WORKSPACE_ROOT),
+            'default_base_dir': default_base_dir,
+            'workspaces': storage.list_workspaces(),
+            'default_ws': default_ws,
         })
         return context
 
@@ -1678,3 +1685,76 @@ def _env_hints_from_bindings(bindings: list, project_dir: str, env_hints: dict) 
                 env_hints[pk] = result.data
         except Exception as _e:
             logger.debug('import: env_hints failed %s: %s', pk, _e)
+
+class WorkspaceManagerView(ProjectMgmtMixin, TemplateView):
+    template_name = 'project_mgmt/workspace_manager.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['page_title'] = '工作区配置'
+        context['breadcrumb'] = [
+            {'title': '项目管理', 'href': reverse('project_mgmt:index'), 'active': False},
+            {'title': '工作区配置', 'href': None, 'active': True},
+        ]
+        context['workspaces'] = storage.list_workspaces()
+        context['default_ws'] = storage.get_default_workspace()
+        return context
+
+
+@require_POST
+def api_workspace_add(request):
+    name = request.POST.get('name', '').strip()
+    path = request.POST.get('path', '').strip()
+    if not name or not path:
+        return JsonResponse({'ok': False, 'error': '名称和路径不能为空'})
+    if not os.path.isdir(path):
+        return JsonResponse({'ok': False, 'error': '路径不存在或不是目录'})
+    result = storage.add_workspace(name, path)
+    if not result:
+        return JsonResponse({'ok': False, 'error': '该路径已存在'})
+    return JsonResponse({'ok': True, 'data': result})
+
+
+@require_POST
+def api_workspace_remove(request):
+    ws_id = request.POST.get('ws_id', '').strip()
+    if not ws_id:
+        return JsonResponse({'ok': False, 'error': '缺少参数'})
+    err = storage.remove_workspace(ws_id)
+    if err == 'default_not_removable':
+        return JsonResponse({'ok': False, 'error': '默认工作区不能删除，请先设置其他工作区为默认'})
+    if err == 'at_least_one':
+        return JsonResponse({'ok': False, 'error': '至少保留一个工作区'})
+    if err:
+        return JsonResponse({'ok': False, 'error': '删除失败'})
+    return JsonResponse({'ok': True})
+
+
+@require_POST
+def api_workspace_update(request):
+    ws_id = request.POST.get('ws_id', '').strip()
+    name = request.POST.get('name', '').strip()
+    path = request.POST.get('path', '').strip()
+    if not ws_id:
+        return JsonResponse({'ok': False, 'error': '缺少参数'})
+    result = storage.update_workspace(ws_id, name=name or None, path=path or None)
+    if not result:
+        return JsonResponse({'ok': False, 'error': '工作区不存在'})
+    if path and not os.path.isdir(result.get('path', '')):
+        return JsonResponse({'ok': False, 'error': '路径不存在'})
+    return JsonResponse({'ok': True, 'data': result})
+
+
+@require_POST
+def api_workspace_set_default(request):
+    ws_id = request.POST.get('ws_id', '').strip()
+    if not ws_id:
+        return JsonResponse({'ok': False, 'error': '缺少参数'})
+    ok = storage.set_default_workspace(ws_id)
+    if not ok:
+        return JsonResponse({'ok': False, 'error': '工作区不存在'})
+    return JsonResponse({'ok': True})
+
+
+def api_workspace_list(request):
+    return JsonResponse({'ok': True, 'data': storage.list_workspaces()})

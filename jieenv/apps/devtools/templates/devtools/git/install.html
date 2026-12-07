@@ -1,0 +1,233 @@
+{% extends "layout_main.html" %}
+{% load static %}
+
+{% block js_code %}
+<script>
+layui.use(['layer', 'jquery', 'util'], function () {
+    var layer = layui.layer, $ = layui.$, util = layui.util;
+    var isUpgrade = {{ is_upgrade|yesno:"true,false" }};
+
+    if (!isUpgrade) {
+        var $dirInput = $('#opt-install-dir');
+        var $dirHint = $('#install-dir-hint');
+
+        function checkInstallDir() {
+            var path = $dirInput.val().trim();
+            if (!path) {
+                $dirHint.html('<span class="text-muted">请填写安装目录</span>');
+                return;
+            }
+            var base = '<div><span class="text-muted small">将安装到目录：</span><code style="font-size:12px;">' + path + '</code></div>';
+            $.post('{% url "devtools:api_git_check_dir" %}', {path: path}, function (res) {
+                if (!res || !res.success) {
+                    $dirHint.html(base);
+                    return;
+                }
+                if (res.level === 'info' || res.level === 'ok') {
+                    $dirHint.html(base);
+                    return;
+                }
+                var colorMap = {warn: 'text-warning', error: 'text-danger'};
+                var cls = colorMap[res.level] || 'text-muted';
+                $dirHint.html(base + '<div class="' + cls + '" style="font-size:12px; margin-top:2px;">' + res.message + '</div>');
+            });
+        }
+
+        $('#btn-install-dir-browse').on('click', function () {
+            JieDirPicker.open({
+                title: '选择 Git for Windows 安装目录',
+                initialPath: $dirInput.val().trim(),
+                onSelect: function (path) {
+                    path = path.replace(/[\\\/]+$/, '');
+                    if (!/[\\\/]Git$/i.test(path)) {
+                        path = path + '\\Git';
+                    }
+                    $dirInput.val(path);
+                    checkInstallDir();
+                }
+            });
+        });
+
+        $dirInput.on('blur', function () {
+            var val = $(this).val().trim().replace(/[\\\/]+$/, '');
+            if (val && !/[\\\/]Git$/i.test(val) && !/\\Git$/i.test(val)) {
+                val = val + '\\Git';
+                $(this).val(val);
+            }
+            checkInstallDir();
+        });
+    }
+
+    util.on('lay-on', {
+        install: function () {
+            var installDir = $('#opt-install-dir').val().trim();
+            if (!isUpgrade && !installDir) {
+                layer.msg('请填写安装目录', {icon: 2, time: 3000});
+                return;
+            }
+            var productVersion = '{{ latest.productVersion|default:"最新版" }}';
+            var mirrorKey = $('#git-mirror-select').val() || '';
+            var mirrorLabel = $('#git-mirror-select option:selected').text();
+            var action = isUpgrade ? '升级' : '安装';
+
+            layer.confirm(
+                '即将下载并静默' + action + ' <b>Git for Windows ' + productVersion + '</b>' +
+                (isUpgrade
+                    ? '，覆盖当前已安装的 v{{ current_git.DisplayVersion|default:"" }}'
+                    : '') +
+                '到：<br>' +
+                '<span class="text-primary">' + installDir + '</span><br>' +
+                (mirrorLabel ? '<span class="text-muted small">下载源：' + mirrorLabel + '</span><br>' : '') +
+                action + '时可能会申请管理员权限（UAC），请勿关闭界面！<br>' +
+                '执行即表示同意官方许可条款，确定继续吗？',
+                {icon: 3, title: '确认' + action}, function (index) {
+                layer.close(index);
+                $.post('{% url "devtools:api_git_install" %}', {
+                    install_dir: installDir,
+                    mirror_key: mirrorKey
+                }).done(function (res) {
+                    if (!res || !res.success) {
+                        layer.msg((res && res.message) || '启动' + action + '失败', {icon: 2, time: 4000});
+                        return;
+                    }
+                    JieTaskLog.open({
+                        title: action + ' Git for Windows',
+                        taskId: res.task_id,
+                        onSuccess: function () {
+                            window.location.href = "{% url 'devtools:git_detail' %}";
+                        },
+                        onFail: function (result) {
+                            layer.alert((result && result.message) || (action + '失败'), {icon: 2, title: null});
+                        }
+                    });
+                }).fail(function (xhr) {
+                    var msg;
+                    if (!xhr || !xhr.status) {
+                        msg = '无法连接后台服务，请确认服务仍在运行后重试';
+                    } else if (xhr.status === 403) {
+                        msg = '请求被拒绝（CSRF 校验未通过），请刷新页面后重试';
+                    } else {
+                        msg = action + '请求失败（HTTP ' + xhr.status + '）';
+                    }
+                    layer.alert(msg, {icon: 2, title: null});
+                });
+            });
+        }
+    });
+});
+</script>
+{% endblock %}
+
+{% block page_content %}
+<div class="card">
+    <div class="card-header">
+        <div class="row align-items-center">
+            <div class="col-md-1">
+                <svg width="54" height="54" viewBox="0 0 24 24" fill="#F05032" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M23.546 10.93L13.067.452c-.604-.603-1.582-.603-2.188 0L8.708 2.627l2.76 2.76c.645-.215 1.379-.07 1.889.441.516.515.658 1.258.438 1.9l2.658 2.66c.645-.22 1.38-.078 1.9.435.721.72.721 1.884 0 2.604-.719.719-1.881.719-2.6 0-.539-.541-.674-1.337-.404-1.996L12.86 8.955v6.525c.176.086.342.203.488.348.713.721.713 1.883 0 2.6-.719.721-1.889.721-2.609 0-.719-.719-.719-1.879 0-2.598.182-.18.387-.316.605-.406V8.835c-.217-.091-.424-.222-.606-.403-.545-.545-.676-1.342-.396-2.009L7.636 3.7.45 10.881c-.6.605-.6 1.584 0 2.189l10.48 10.477c.604.604 1.582.604 2.186 0l10.43-10.43c.605-.603.605-1.582 0-2.187"/>
+                </svg>
+            </div>
+            <div class="col-md-11 layui-font-18 text-bold">
+                {% if is_upgrade %}
+                升级 Git for Windows
+                {% else %}
+                安装 Git for Windows
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <form method="post" class="layui-form">{% csrf_token %}
+        <div class="card-body">
+            {% if latest_error %}
+            <div class="alert alert-danger">
+                获取 Git 最新版信息失败：{{ latest_error }}<br>
+                请检查网络后 <a href="{% url 'devtools:git_versions' %}" class="alert-link">从版本列表重新抓取</a>。
+            </div>
+            {% endif %}
+
+            {% if is_upgrade %}
+            <div class="alert alert-warning">
+                <i class="fa fa-exclamation-triangle"></i>
+                检测到本机已安装 <b>{{ current_git.DisplayName }}</b> v{{ current_git.DisplayVersion }}。<br>
+                即将升级到 v<b>{{ latest.productVersion|default:"最新版" }}</b>，安装目录 <code>{{ default_install_dir }}</code> 将被覆盖。<br>
+                全局配置（~/.gitconfig、SSH 密钥）不受影响。
+            </div>
+            {% endif %}
+
+            <div class="form-group row">
+                <label class="col-sm-3 col-form-label">目标版本</label>
+                <div class="col-sm-9 text-bold text-primary">{{ latest.productVersion|default:"未知" }}</div>
+            </div>
+
+            {% if is_upgrade %}
+            <div class="form-group row">
+                <label class="col-sm-3 col-form-label">当前版本</label>
+                <div class="col-sm-9 text-info">v{{ current_git.DisplayVersion }}</div>
+            </div>
+            {% endif %}
+
+            <div class="form-group row">
+                <label class="col-sm-3 col-form-label">下载源</label>
+                <div class="col-sm-9">
+                    {% if latest.mirrors %}
+                    <select class="form-control form-control-sm" id="git-mirror-select" name="git_mirror">
+                        {% for m in latest.mirrors %}
+                        <option value="{{ m.key }}" data-url="{{ m.url }}">{{ m.label }}</option>
+                        {% endfor %}
+                    </select>
+                    {% else %}
+                    <div class="text-muted small">暂无可用下载源，请先从版本列表抓取最新版本</div>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% if is_upgrade %}
+            <div class="form-group row">
+                <label class="col-sm-3 col-form-label">安装目录</label>
+                <div class="col-sm-9">
+                    <code>{{ default_install_dir }}</code>
+                    <small class="form-text text-muted">升级模式下固定覆盖原目录，不可更改</small>
+                </div>
+            </div>
+            {% else %}
+            <div class="form-group row">
+                <label class="col-sm-3 col-form-label">安装目录</label>
+                <div class="col-sm-9">
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="opt-install-dir"
+                               value="{{ default_install_dir }}">
+                        <div class="input-group-append">
+                            <button type="button" class="btn btn-outline-secondary" id="btn-install-dir-browse">
+                                <i class="fa fa-folder-open"></i> 浏览
+                            </button>
+                        </div>
+                    </div>
+                    <div id="install-dir-hint" style="margin-top: 4px;"></div>
+                    <small class="form-text text-muted">Git 安装后会自动加入系统 PATH</small>
+                </div>
+            </div>
+            {% endif %}
+
+            {% if is_upgrade %}
+            <input type="hidden" id="opt-install-dir" value="{{ default_install_dir }}">
+            {% endif %}
+
+<div class="alert alert-info py-2 small mb-0" role="alert">
+    <i class="fa fa-info-circle"></i>
+    JieEnv 仅在本机自动从官方源下载并静默安装原版软件，不提供任何许可证或激活服务。安装即表示您已知晓并同意该软件的官方许可条款，具体授权规则以官方说明为准。
+</div>
+        </div>
+        <div class="card-footer">
+            <button type="button" class="btn {% if is_upgrade %}btn-warning{% else %}btn-success{% endif %}" lay-on="install">
+                {% if is_upgrade %}
+                <i class="fa fa-arrow-up"></i> 升级
+                {% else %}
+                <i class="fa fa-download"></i> 安装
+                {% endif %}
+            </button>
+            <a href="{% url 'devtools:git_versions' %}" class="btn btn-secondary float-right">返回版本列表</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

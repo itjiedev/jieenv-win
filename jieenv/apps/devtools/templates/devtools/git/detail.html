@@ -1,0 +1,106 @@
+{% extends "layout_main.html" %}
+{% load static %}
+
+{% block js_code %}
+<script>
+layui.use(['layer', 'jquery', 'util'], function () {
+  var layer = layui.layer, $ = layui.$, util = layui.util;
+
+  util.on('lay-on', {
+    reDetect: function () {
+      var load = layer.load(2, {shade: 0.3, shadeClose: false});
+      $.get("{% url 'devtools:api_git_info_refresh' %}", {}, function (res) {
+        layer.close(load);
+        if (res && (res.code === 0 || res.code === 200)) {
+          layer.msg('探测成功，正在刷新...', { icon: 1, time: 1000, shade: 0.3 }, function () {
+            location.reload();
+          });
+        } else {
+          layer.alert((res && res.msg) || '探测失败，请稍后重试', { icon: 2 });
+        }
+      }, 'json').fail(function () {
+        layer.close(load);
+        layer.alert('网络异常，探测失败', { icon: 2 });
+      });
+    },
+
+    testGit: function () {
+      var installDir = '{{ git.InstallLocation|default:""|escapejs }}';
+      if (!installDir) {
+        layer.msg('未找到安装目录', {icon: 2});
+        return;
+      }
+      var gitExe = installDir.replace(/[\\\/]+$/, '') + '\\cmd\\git.exe';
+      if (!layui.$) return;
+      $.ajax({
+        url: '{% url "devtools:api_git_version_test" %}',
+        type: 'POST',
+        data: { install_dir: installDir },
+        success: function (res) {
+          if (res && res.success) {
+            layer.alert(res.message, {icon: 1, title: 'Git 版本检测'});
+          } else {
+            layer.alert((res && res.message) || '检测失败', {icon: 2, title: 'Git 版本检测'});
+          }
+        },
+        error: function () {
+          layer.alert('网络异常，请稍后重试', {icon: 2});
+        }
+      });
+    }
+  });
+});
+</script>
+{% endblock %}
+
+
+{% block page_content %}
+{% if not git %}
+<div class="text-danger text-bold text-lg">
+    没有找到 Git 安装信息, 请先 <a href="{% url 'devtools:git_versions' %}">下载安装</a>
+</div>
+{% else %}
+<div class="card">
+    <div class="card-header">
+        <div class="row align-items-center">
+            <div class="col-md-1">
+                <svg width="54" height="54" viewBox="0 0 24 24" fill="#F05032" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M23.546 10.93L13.067.452c-.604-.603-1.582-.603-2.188 0L8.708 2.627l2.76 2.76c.645-.215 1.379-.07 1.889.441.516.515.658 1.258.438 1.9l2.658 2.66c.645-.22 1.38-.078 1.9.435.721.72.721 1.884 0 2.604-.719.719-1.881.719-2.6 0-.539-.541-.674-1.337-.404-1.996L12.86 8.955v6.525c.176.086.342.203.488.348.713.721.713 1.883 0 2.6-.719.721-1.889.721-2.609 0-.719-.719-.719-1.879 0-2.598.182-.18.387-.316.605-.406V8.835c-.217-.091-.424-.222-.606-.403-.545-.545-.676-1.342-.396-2.009L7.636 3.7.45 10.881c-.6.605-.6 1.584 0 2.189l10.48 10.477c.604.604 1.582.604 2.186 0l10.43-10.43c.605-.603.605-1.582 0-2.187"/>
+                </svg>
+            </div>
+            <div class="col-md-8 text-bold text-info"><h4>{{ git.DisplayName }}</h4></div>
+            <div class="col-md-3 d-flex justify-content-end gap-2 flex-wrap">
+                <button class="btn btn-outline-info btn-sm" lay-on="testGit">
+                    <i class="fa fa-check-circle"></i> 验证 git 版本
+                </button>
+                <button class="btn btn-success btn-sm ml-2" lay-on="reDetect">
+                    重新探测
+                </button>
+            </div>
+        </div>
+    </div>
+    <div class="card-body">
+        <dl class="row">
+            <dt class="col-sm-3">显示名称</dt>
+            <dd class="col-sm-9">{{ git.DisplayName }}</dd>
+
+            <dt class="col-sm-3">版本号</dt>
+            <dd class="col-sm-9 text-bold text-info">{{ git.DisplayVersion }}</dd>
+
+            <dt class="col-sm-3">安装目录</dt>
+            <dd class="col-sm-9"><code>{{ git.InstallLocation }}</code></dd>
+
+            <dt class="col-sm-3">安装日期</dt>
+            <dd class="col-sm-9">{{ git.InstallDate|default:"—" }}</dd>
+        </dl>
+    </div>
+    <div class="card-footer">
+        <div class="float-right">
+            <a href="{% url 'devtools:git_uninstall' %}" class="btn btn-danger">
+                卸载
+            </a>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

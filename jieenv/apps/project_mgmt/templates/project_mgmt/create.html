@@ -12,14 +12,7 @@
 .template-card .template-tid { font-size: .65rem; }
 .template-filter-bar { gap: .25rem; flex-wrap: wrap; align-items: center; }
 
-.mode-summary { }
-.mode-form { }
-.mode-edit .binding-btn-edit .btn-label { content: '完成'; }
 
-.summary-row { line-height: 1.8; }
-.summary-row.has-error .summary-value { color: #dc3545; font-weight: 600; }
-.summary-row.has-warn .summary-value { color: #d97706; font-weight: 600; }
-.summary-value .text-warning i { margin-right: 4px; }
 </style>
 {% endblock %}
 
@@ -134,16 +127,24 @@
                     <label class="col-sm-2 col-form-label">基础目录</label>
                     <div class="col-sm-10">
                         <div class="input-group">
+                            <select id="ws-select" class="custom-select" style="max-width:200px;">
+                                {% for ws in workspaces %}
+                                <option value="{{ ws.path }}" {% if ws.is_default %}selected{% endif %}>
+                                    {% if ws.is_default %}(默认){% endif %}{{ ws.name }}
+                                </option>
+                                {% endfor %}
+                                <option value="">-- 手动输入 --</option>
+                            </select>
                             <input type="text" name="base_dir" id="base_dir" class="form-control" readonly
                                    data-default-value="{{ default_base_dir }}"
                                    value="{{ wizard.base_dir|default:default_base_dir }}">
                             <div class="input-group-append">
-                                <button type="button" class="btn btn-outline-primary" id="btn-pick-dir">
+                                <button type="button" class="btn btn-outline-primary" id="btn-pick-dir" disabled>
                                     <i class="fa-solid fa-folder-open"></i> 选择...
                                 </button>
                             </div>
                         </div>
-                        <small class="form-text text-muted">默认使用 jieEnv 的 workspace 目录，点右侧按钮可更换</small>
+                        <small class="form-text text-muted">选择工作区，或点右侧按钮自定义目录</small>
                         {% if errors.base_dir %}
                         <div class="text-danger small mt-1">{{ errors.base_dir }}</div>
                         {% endif %}
@@ -222,6 +223,7 @@
                 project_name: $('#project_name').val() || '',
                 dir_slug: $('#dir_slug').val() || '',
                 base_dir: $('#base_dir').val() || '',
+                ws_value: $('#ws-select').val() || '',
                 saved_at: Date.now()
             };
         }
@@ -242,8 +244,36 @@
         if (!state) return false;
         var restored = false;
         if (state.project_name) { $('#project_name').val(state.project_name); restored = true; }
-        if (state.dir_slug) { $('#dir_slug').val(state.dir_slug).data('manually-edited', true); restored = true; }
-        if (state.base_dir) { $('#base_dir').val(state.base_dir); restored = true; }
+        if (state.dir_slug) { $('#dir_slug').val(state.dir_slug); restored = true; }
+        if (state.base_dir) {
+            var $sel = $('#ws-select');
+            var restoredWs = false;
+            if (state.ws_value) {
+                var $opt = $sel.find('option[value="' + state.ws_value.replace(/"/g, '\\"') + '"]');
+                if ($opt.length) {
+                    $sel.val(state.ws_value);
+                    $('#base_dir').val(state.ws_value).prop('readonly', true);
+                    $('#btn-pick-dir').prop('disabled', true);
+                    restoredWs = true;
+                }
+            }
+            if (!restoredWs && state.base_dir) {
+                var matchedOpt = null;
+                $sel.find('option').each(function() {
+                    if ($(this).val() === state.base_dir) matchedOpt = this;
+                });
+                if (matchedOpt) {
+                    $sel.val(state.base_dir);
+                    $('#base_dir').val(state.base_dir).prop('readonly', true);
+                    $('#btn-pick-dir').prop('disabled', true);
+                    restoredWs = true;
+                }
+            }
+            if (!restoredWs) {
+                $('#base_dir').val(state.base_dir);
+            }
+            restored = true;
+        }
         if (restored) {
             updateProjectDir();
             validateSlug();
@@ -257,9 +287,6 @@
             $('input[data-default-from="dir_slug"]').each(function() {
                 $(this).val(state.dir_slug).trigger('input change');
             });
-        }
-        if (restored) {
-            refreshSummary();
         }
         return restored;
     }
@@ -338,9 +365,10 @@
         if (!name) return '';
         var ascii = (name.match(/[A-Za-z0-9]+/g) || []).join('_').toLowerCase();
         if (!ascii) {
-            ascii = 'project_' + Math.random().toString(36).slice(2, 6);
+            return 'project_' + Math.random().toString(36).slice(2, 6);
         }
-        return ascii.replace(/_+/g, '_').replace(/^_|_$/g, '');
+        ascii = ascii.replace(/_+/g, '_').replace(/^_|_$/g, '');
+        return ascii + '_' + Math.random().toString(36).slice(2, 6);
     }
 
     function updateProjectDir() {
@@ -506,10 +534,8 @@
                     bindInstallButtons();
                     bindDirWidgets();
                     bindToggleFields();
-                    bindEditToggle();
                     bindLangPackagesEdit();
                     bindEnableButtons();
-                    bindSummaryInlineSync();
                     var restored = restoreWizardState();
                     updateProjectDir();
                     scheduleDirCheck();
@@ -549,7 +575,6 @@
                         $oldCard.replaceWith(resp.html);
                         bindDirWidgets();
                         bindToggleFields();
-                        bindEditToggle();
                         bindLangPackagesEdit();
                         bindEnableButtons();
                         bindInstallButtons();
@@ -620,8 +645,6 @@
         var full = base && sub ? (base + '/' + sub) : '';
         $box.find('.dir-full-path').val(full);
         $box.find('.dir-full-preview').text(full ? ('完整路径: ' + full) : '');
-        var $card = $box.closest('.binding-form');
-        if ($card.length) refreshSummary($card);
     }
 
     function bindDirWidgets() {
@@ -679,143 +702,8 @@
                     $f.find('input, select, textarea').prop('disabled', true);
                 }
             }
-            var $sumRow = $card.find('.summary-row[data-toggle-controls]');
-            if ($sumRow.length) {
-                var sumTargets = ($sumRow.data('toggle-controls') || '').split(',').filter(Boolean);
-                for (var j = 0; j < sumTargets.length; j++) {
-                    var $sr = $card.find('.summary-row[data-field-key="' + sumTargets[j] + '"]');
-                    if (on) $sr.show(); else $sr.hide();
-                }
-            }
         });
         $('#bindings-area input[data-is-toggle="1"]').trigger('change');
-    }
-
-    function bindEditToggle() {
-        $('#bindings-area').off('click', '.binding-btn-edit').on('click', '.binding-btn-edit', function() {
-            var $btn = $(this);
-            var $card = $btn.closest('.binding-form');
-            if ($card.hasClass('mode-edit')) {
-                refreshSummary($card);
-                $card.removeClass('mode-edit');
-                $card.find('.mode-summary').show();
-                $card.find('.mode-form').hide();
-                $btn.find('.btn-label').text('编辑');
-                $btn.find('i').removeClass('fa-check').addClass('fa-pen-to-square');
-            } else {
-                $card.addClass('mode-edit');
-                $card.find('.mode-summary').hide();
-                $card.find('.mode-form').show();
-                $btn.find('.btn-label').text('完成');
-                $btn.find('i').removeClass('fa-pen-to-square').addClass('fa-check');
-            }
-        });
-    }
-
-    function refreshSummary($card) {
-        if (!$card) $card = $('#bindings-area');
-        if ($card.hasClass('binding-form')) $card = $card;
-        else $card = $card.find('.binding-form');
-        $card.each(function() {
-            var $c = $(this);
-            var pk = $c.data('provider-key');
-            $c.find('.summary-value').each(function() {
-                var $sv = $(this);
-                var fk = $sv.data('field-key');
-                var ftype = $sv.data('field-type') || '';
-                var uiw = $sv.data('ui-widget') || '';
-                var required = $sv.attr('data-required') === '1';
-                var escapedName = ('config_' + pk + '_' + fk).replace(/[.#[\]:]/g, '\\$&');
-                var $input = $c.find('[name="' + escapedName + '"]');
-                var isEmpty = false;
-
-                if (uiw === 'dir_with_base') {
-                    var $dirBox = $c.find('.dir-with-base[data-field="' + fk + '"]');
-                    if ($dirBox.length) {
-                        var sub = $dirBox.find('.dir-sub-input').val() || '.venv';
-                        var full = $dirBox.find('.dir-full-path').val() || '';
-                        $sv.html('<span class="font-weight-bold">' + escapeHtml(sub) + '</span>' +
-                            (full ? ('<small class="text-muted ml-2">' + escapeHtml(full) + '</small>') : ''));
-                        isEmpty = !full;
-                    }
-                } else if (ftype === 'checkbox') {
-                    var checked = $input.prop('checked');
-                    isEmpty = false;
-                    if (checked) {
-                        $sv.html('<span class="text-success">使用 <i class="fa-solid fa-check"></i></span>');
-                    } else {
-                        $sv.html('<span class="text-muted">关闭</span>');
-                    }
-                } else if (ftype === 'select') {
-                    var val = $input.val() || '';
-                    var label = val;
-                    $input.find('option').each(function() {
-                        if ($(this).val() === val) label = $(this).text();
-                    });
-                    isEmpty = !val;
-                    if (isEmpty && required) {
-                        $sv.html('<span class="text-danger font-weight-bold"><i class="fa-solid fa-triangle-exclamation mr-1"></i>必填，请编辑</span>');
-                    } else if (isEmpty) {
-                        $sv.html('<span class="text-muted">—</span>');
-                    } else {
-                        $sv.html('<span class="font-weight-bold">' + escapeHtml(label) + '</span>');
-                    }
-                } else if (ftype === 'password' || ftype === 'text') {
-                    var vv = ($input.val() || '').trim();
-                    isEmpty = !vv;
-                    var $inlineInput = $sv.find('input[data-summary-inline="1"]');
-                    if ($inlineInput.length) {
-                        if ($inlineInput.val() !== vv) {
-                            $inlineInput.val(vv);
-                        }
-                    } else {
-                        if (isEmpty && required) {
-                            $sv.html('<span class="text-danger font-weight-bold"><i class="fa-solid fa-triangle-exclamation mr-1"></i>必填，请编辑</span>');
-                        } else {
-                            $sv.html('<span class="font-weight-bold">' + escapeHtml(vv || '—') + '</span>');
-                        }
-                    }
-                } else {
-                    var tv = ($input.val() || '').trim();
-                    isEmpty = !tv;
-                    if (isEmpty && required) {
-                        $sv.html('<span class="text-danger font-weight-bold"><i class="fa-solid fa-triangle-exclamation mr-1"></i>必填，请编辑</span>');
-                    } else {
-                        $sv.html('<span class="font-weight-bold">' + escapeHtml(tv || '—') + '</span>');
-                    }
-                }
-
-                if (required && isEmpty) {
-                    $sv.attr('data-state', 'warn');
-                    $sv.closest('.summary-row').addClass('has-error');
-                } else {
-                    $sv.removeAttr('data-state');
-                    $sv.closest('.summary-row').removeClass('has-error');
-                }
-            });
-        });
-    }
-
-    function escapeHtml(text) {
-        if (!text) return '';
-        var div = document.createElement('div');
-        div.appendChild(document.createTextNode(text));
-        return div.innerHTML;
-    }
-
-    function bindSummaryInlineSync() {
-        $('#bindings-area').off('input', '.summary-value input[data-summary-inline="1"]').on('input', '.summary-value input[data-summary-inline="1"]', function() {
-            var $inline = $(this);
-            var $sv = $inline.closest('.summary-value');
-            var $row = $inline.closest('.binding-form');
-            var pk = $row.data('provider-key');
-            var fk = $sv.data('field-key');
-            var escapedName = ('config_' + pk + '_' + fk).replace(/[.#[\]:]/g, '\\$&');
-            var $hidden = $row.find('.mode-form').find('[name="' + escapedName + '"]');
-            if ($hidden.length && $hidden.val() !== $inline.val()) {
-                $hidden.val($inline.val()).trigger('input change');
-            }
-        });
     }
 
     function bindLangPackagesEdit() {
@@ -955,7 +843,6 @@
                 $(this).val($('#dir_slug').val()).trigger('input change');
             }
         });
-        refreshSummary();
     });
 
     $('#bindings-area').on('input', 'input[data-default-from]', function() {
@@ -973,7 +860,6 @@
                 $(this).val(slug).trigger('input change');
             }
         });
-        refreshSummary();
     });
 
     $('#dir_slug').on('blur', function() {
@@ -999,6 +885,7 @@
                 initialPath: $('#base_dir').val() || 'D:/',
                 onSelect: function(path) {
                     $('#base_dir').val(path);
+                    $('#ws-select').val('');
                     updateProjectDir();
                     scheduleDirCheck();
                 }
@@ -1007,6 +894,31 @@
             layui.layer.alert('目录选择器未加载，请手动输入路径');
         }
     });
+
+    $('#ws-select').on('change', function() {
+        var path = $(this).val();
+        var $base = $('#base_dir');
+        var $btn = $('#btn-pick-dir');
+        if (path) {
+            $base.val(path).prop('readonly', true);
+            $btn.prop('disabled', true);
+        } else {
+            $base.prop('readonly', false);
+            $btn.prop('disabled', false);
+        }
+        updateProjectDir();
+        scheduleDirCheck();
+    });
+
+    (function() {
+        var $sel = $('#ws-select');
+        var initialPath = $sel.val();
+        if (initialPath) {
+            $('#base_dir').val(initialPath).prop('readonly', true);
+            $('#btn-pick-dir').prop('disabled', true);
+            updateProjectDir();
+        }
+    })();
 
     function showBindingErrors(errors) {
         $('#bindings-area .binding-error').addClass('d-none').find('.binding-error-msg').text('');
@@ -1053,36 +965,27 @@
 
     function validateBindings() {
         var missing = [];
-        $('#bindings-area .binding-form.mode-edit').removeClass('mode-edit');
         $('#bindings-area .binding-form').each(function() {
             var $card = $(this);
             var pk = $card.data('provider-key');
-            var $summary = $card.find('.mode-summary');
-            if ($summary.is(':hidden')) {
-                $card.addClass('mode-edit');
-                $summary.show();
-                $card.find('.mode-form').hide();
-                var $btn = $card.find('.binding-btn-edit');
-                $btn.find('.btn-label').text('编辑');
-                $btn.find('i').removeClass('fa-check').addClass('fa-pen-to-square');
-            }
-            refreshSummary($card);
-        });
-        var $warns = $('#bindings-area .summary-value[data-state="warn"]');
-        $warns.each(function() {
-            var $sv = $(this);
-            var $row = $sv.closest('.summary-row');
-            $row.addClass('has-error');
-            var $card = $sv.closest('.binding-form');
-            var pk = $card.data('provider-key');
-            var $label = $row.find('.summary-label');
-            var labelText = ($label.text() || '').replace(/\*/g, '').trim();
             var providerLabel = $card.find('.card-header .font-weight-bold').text().trim();
-            missing.push({
-                provider_key: pk,
-                provider_label: providerLabel,
-                field_label: labelText,
-                $card: $card
+            $card.find('.form-group').each(function() {
+                var $group = $(this);
+                var $label = $group.find('label');
+                if (!$label.find('span.text-danger').length) return;
+                var $input = $group.find('input[type!="hidden"], select, textarea').first();
+                if (!$input.length) return;
+                var type = $input.attr('type') || $input[0].tagName.toLowerCase();
+                if (type === 'checkbox' || type === 'radio') {
+                    if (!$input.prop('checked')) {
+                        missing.push({ provider_key: pk, provider_label: providerLabel, field_label: $label.text().replace(/\*/g, '').trim(), $card: $card });
+                    }
+                } else {
+                    var val = ($input.val() || '').trim();
+                    if (!val) {
+                        missing.push({ provider_key: pk, provider_label: providerLabel, field_label: $label.text().replace(/\*/g, '').trim(), $card: $card });
+                    }
+                }
             });
         });
         return missing;

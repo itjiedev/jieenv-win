@@ -1,3 +1,6 @@
+v1.8.1
+- 依赖门槛上调：jiecore>=1.36.0 → >=1.42.0，配合 provider_catalog Timer 延迟注册机制
+----------------------------------------
 v1.8.0
 - provider_services.py verify_python_archive + health_check 补
   creationflags=0x08000000，消除导入验证和 30s 健康探测的黑窗闪烁

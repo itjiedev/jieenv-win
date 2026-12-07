@@ -1,4 +1,7 @@
-﻿v1.2.7
+﻿v1.2.8
+- ext_hooks 首页环境总览补 envs 缓存回写，修复每次首页都重跑 conda env list 的 2.3s 卡顿
+----------------------------------------
+v1.2.7
 - IndexView 统一跳转到发行版管理：之前根据 storage 旧数据智能跳转可能带坏 distro_id（用户在 jieEnv 外卸载后）；现在一律 redirect 到 distro_list，强制过 scan_registry + sync_with_detected，确保数据永远实时
 ----------------------------------------------------------------------
 v1.2.6
