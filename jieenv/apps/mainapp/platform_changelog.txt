@@ -1,3 +1,6 @@
+1.56.1
+- python_installer v1.18.1：修复 Python 升级安装未按照旧参数执行问题
+----------------------------------------
 v1.56.0
 - conda v1.2.8：首页 ext_hooks 补 envs 缓存回写，修复每次重跑 conda env list 卡顿
 - jiecore v1.42.1：修复 provider_catalog Timer daemon 参数写法，恢复所有 provider 注册

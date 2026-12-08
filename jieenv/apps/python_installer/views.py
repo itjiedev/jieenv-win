@@ -368,12 +368,33 @@ def api_install_start(request):
     """
     version = request.POST.get('version', '').strip()
     install_dir = request.POST.get('install_dir', '').strip()
-    add_to_path = request.POST.get('add_to_path', '') == '1'
-    install_pip = request.POST.get('install_pip', '') != '0'
-    install_py = request.POST.get('install_py', '') != '0'
+    mode = request.POST.get('mode', 'install').strip() or 'install'
+
+    add_to_path_raw = request.POST.get('add_to_path', '').strip()
+    install_pip_raw = request.POST.get('install_pip', '').strip()
+    install_py_raw = request.POST.get('install_py', '').strip()
+
+    def _to_bool(raw, default):
+        if raw == '1':
+            return True
+        if raw == '0':
+            return False
+        return default
+
+    add_to_path = _to_bool(add_to_path_raw, False)
+    install_pip = _to_bool(install_pip_raw, True)
+    install_py = _to_bool(install_py_raw, False)
+
+    if mode == 'upgrade':
+        if not add_to_path_raw:
+            add_to_path = None
+        if not install_pip_raw:
+            install_pip = None
+        if not install_py_raw:
+            install_py = None
+
     download_source = request.POST.get('download_source', '').strip()
     msi_url = request.POST.get('msi_url', '').strip()
-    mode = request.POST.get('mode', 'install').strip() or 'install'
 
     if not _VERSION_PARAM_RE.fullmatch(version):
         return JsonResponse({'success': False, 'message': '版本号格式不正确'})

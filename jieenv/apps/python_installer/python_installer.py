@@ -291,11 +291,15 @@ def _download(url: str, version: str, on_progress=None) -> Path:
     return exe_path
 
 
-def _install_exe(exe_path: Path, install_dir: str, add_to_path: bool = False,
-                 install_pip: bool = True, install_py: bool = True,
+def _install_exe(exe_path: Path, install_dir: str,
+                 add_to_path=None, install_pip=None, install_py=None,
                  is_upgrade: bool = False, on_progress=None) -> dict:
     """
     执行 Python Installer 静默安装。
+
+    add_to_path / install_pip / install_py 为 None 时：
+      - 升级模式：不拼该 Option 参数，让官方 Installer 自行继承旧版设置
+      - 全新安装：按默认 install_pip=True, 其他=False 处理
 
     返回 {python_exe, uninstall_exe, install_dir}
     升级模式下 python_exe 可能为空（Installer 忽略 TargetDir 原地覆盖），
@@ -306,15 +310,33 @@ def _install_exe(exe_path: Path, install_dir: str, add_to_path: bool = False,
     if not is_upgrade:
         install_dir.mkdir(parents=True, exist_ok=True)
 
+    # 全新安装的默认值（None 兜底）
+    if not is_upgrade:
+        if add_to_path is None:
+            add_to_path = False
+        if install_pip is None:
+            install_pip = True
+        if install_py is None:
+            install_py = False
+
     cmd = [
         str(exe_path),
         '/passive',
         f'TargetDir={install_dir}',
-        f'Include_pip={1 if install_pip else 0}',
-        f'Include_launcher={1 if install_py else 0}',
+    ]
+
+    # 升级模式下参数为 None → 跳过，让官方 Installer 继承旧版
+    if install_pip is not None:
+        cmd.append(f'Include_pip={1 if install_pip else 0}')
+    if install_py is not None:
+        cmd.append(f'Include_launcher={1 if install_py else 0}')
+    if add_to_path is not None:
+        cmd.append(f'PrependPath={1 if add_to_path else 0}')
+
+    # 以下两个选项无论升级还是全新安装都硬编码
+    cmd += [
         f'Include_test=0',
         f'InstallAllUsers=0',
-        f'PrependPath={1 if add_to_path else 0}',
     ]
 
     if on_progress:
@@ -403,9 +425,9 @@ def run_install(options: dict, on_progress=None) -> dict:
     version = options['version']
     mode = options.get('mode', 'install')
     is_upgrade = (mode == 'upgrade')
-    add_to_path = options.get('add_to_path', False)
-    install_pip = options.get('install_pip', True)
-    install_py = options.get('install_py', True)
+    add_to_path = options.get('add_to_path')
+    install_pip = options.get('install_pip')
+    install_py = options.get('install_py')
 
     if is_upgrade:
         install_dir = _find_upgrade_target_dir(version)
