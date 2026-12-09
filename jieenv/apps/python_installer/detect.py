@@ -22,8 +22,10 @@ zip、Microsoft Store 等非安装器版本误判为 installer 安装。
 """
 import os
 import re
+import hashlib
 import logging
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 from . import storage
@@ -35,6 +37,12 @@ _CREATE_NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 
 # 单个解释器探测版本的超时时间（秒）
 _PROBE_TIMEOUT = 8
+
+
+def _stable_id_from_path(exe_path: str) -> str:
+    """基于解释器绝对路径生成确定性 ID，同一路径恒得同一 ID。"""
+    key = os.path.normcase(os.path.abspath(exe_path or ''))
+    return hashlib.md5(key.encode('utf-8')).hexdigest()[:12]
 
 # py 启动器输出中形如 "C:\...\python.exe" 的路径（允许路径含空格，取到行尾）
 _PY_LAUNCHER_PATH_RE = re.compile(r'([A-Za-z]:\\.*python\.exe)\s*$', re.IGNORECASE)
@@ -356,23 +364,30 @@ def detect_installed_versions() -> list:
 
 def import_detected() -> dict:
     """
-    探测系统中通过 installer 安装的 Python，清除旧记录后重新写入。
+    探测系统中通过 installer 安装的 Python，按 python_exe 路径匹配合并。
 
-    每次探测都会清空现有已安装列表，然后重新从系统（注册表、py 启动器）
-    探测并写入最新数据，确保列表与实际系统状态一致。
-    返回 {'added': [version, ...], 'total': 探测总数}，added 按版本号倒序。
+    与旧版 clear_all + 重建不同，现以 python_exe 绝对路径为 key：
+    - 已存在 → 保留用户手动设置的字段（locked / is_py_default / is_path_default / installed_at），更新探测字段
+    - 不存在 → 新建记录
+    - 旧记录探测不到（系统已卸载）→ 删除
+    返回 {'added': [version, ...], 'total': 探测总数, 'updated': 更新数, 'removed': 移除数}
     """
-    # 清除旧记录
-    storage.clear_all_installed()
+    existing = storage.list_installed()
+    existing_map = {rec.get('python_exe', ''): rec for rec in existing}
 
     detected = detect_installed()
+
+    KEEP_FIELDS = ('locked', 'is_py_default', 'is_path_default', 'installed_at')
+
+    new_records = []
     added = []
+    updated_count = 0
     for version, info in detected.items():
         exe = info.get('path', '') or ''
         install_dir = str(Path(exe).parent) if exe else ''
-        # 从注册表读取详细信息
         reg_info = _read_registry_detail(install_dir)
         record = {
+            'id': _stable_id_from_path(exe),
             'version': version,
             'name': f'Python {version}',
             'install_dir': install_dir,
@@ -382,14 +397,39 @@ def import_detected() -> dict:
             'source': info.get('source', 'detect'),
             'imported': True,
         }
-        # 存储注册表中读取的额外信息（含 cached_installer 等）
         record.update(reg_info)
-        storage.add_installed(record)
-        added.append(version)
-        logger.info('探测写入 Python %s -> %s', version, exe)
+
+        old = existing_map.get(exe)
+        if old:
+            for k in KEEP_FIELDS:
+                if k in old:
+                    record[k] = old[k]
+            updated_count += 1
+            logger.info('探测更新 Python %s -> %s (保留手动字段)', version, exe)
+        else:
+            record.setdefault('locked', False)
+            record['installed_at'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            added.append(version)
+            logger.info('探测新增 Python %s -> %s', version, exe)
+
+        new_records.append(record)
+
+    removed_exes = set(existing_map.keys()) - set(detected_exe for detected_exe in [info.get('path', '') or '' for info in detected.values()])
+    removed_count = len([1 for exe in removed_exes if exe])
+    if removed_count:
+        logger.info('探测移除 %d 条已卸载的旧记录', removed_count)
+
+    storage._store.write(new_records)
+    storage._invalidate_cache()
+
+    from . import storage_venv
+    installed_map = {rec['install_dir']: rec['id'] for rec in storage.list_installed()}
+    fixed = storage_venv.repair_owner_ids(installed_map)
+    if fixed:
+        logger.info('探测后自动修复 %d 条 venv owner_record_id 断链', fixed)
 
     added.sort(key=lambda v: tuple(int(x) for x in v.split('.')), reverse=True)
-    return {'added': added, 'total': len(detected)}
+    return {'added': added, 'total': len(detected), 'updated': updated_count, 'removed': removed_count}
 
 
 #---------- 探测 py launcher 注册表信息 -----------------------

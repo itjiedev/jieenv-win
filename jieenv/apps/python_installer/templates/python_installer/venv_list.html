@@ -1,4 +1,4 @@
-﻿{% extends "python_main/layout.html" %}
+{% extends "python_main/layout.html" %}
 
 {% block provider_content %}
 <span style="display:none">{% csrf_token %}</span>
@@ -105,19 +105,19 @@
                                     {{ v.locked|yesno:'解锁记录,锁定记录' }}
                                 </button>
                                 <div class="dropdown-divider"></div>
-                                <button class="dropdown-item text-danger venv-delete {{ v.locked|yesno:'disabled,' }}"
+                                {% if not v.locked %}
+                                <button class="dropdown-item text-danger venv-delete"
                                         data-id="{{ v.id }}" data-name="{{ v.name }}"
-                                        data-locked="{{ v.locked|yesno:'true,false' }}"
-                                        data-path="{{ v.venv_path }}"
-                                        {{ v.locked|yesno:'disabled,' }}>
+                                        data-locked="false"
+                                        data-path="{{ v.venv_path }}">
                                     <i class="fa fa-trash"></i> 彻底删除（目录+记录）
                                 </button>
-                                <button class="dropdown-item text-warning venv-remove-record {{ v.locked|yesno:'disabled,' }}"
+                                <button class="dropdown-item text-warning venv-remove-record"
                                         data-id="{{ v.id }}" data-name="{{ v.name }}"
-                                        data-locked="{{ v.locked|yesno:'true,false' }}"
-                                        {{ v.locked|yesno:'disabled,' }}>
+                                        data-locked="false">
                                     <i class="fa fa-eraser"></i> 仅删除记录（保留目录）
                                 </button>
+                                {% endif %}
                             </div>
                         </div>
                     </td>
@@ -136,6 +136,20 @@
             </div>
         </div>
         {% endif %}
+    </div>
+</div>
+
+{# 彻底删除确认弹窗内容 #}
+<div id="venv-del-form" style="display:none; padding:20px;">
+    <p id="venv-del-tip" class="text-danger"></p>
+    <hr style="margin:12px 0;">
+    <div class="custom-control custom-checkbox mb-3">
+        <input type="checkbox" class="custom-control-input" id="confirm-venv-del">
+        <label class="custom-control-label" for="confirm-venv-del">我已确认，该操作将删除虚拟环境的目录和记录，不可恢复</label>
+    </div>
+    <div class="text-right">
+        <button type="button" class="btn btn-default btn-sm" id="venv-del-cancel">取消</button>
+        <button type="button" class="btn btn-danger btn-sm" id="venv-del-confirm" disabled style="margin-left:8px;">彻底删除</button>
     </div>
 </div>
 {% endblock %}
@@ -198,8 +212,8 @@ $(function () {
                                 '<button class="dropdown-item venv-rename" data-id="' + v.id + '" data-name="' + v.name + '"><i class="fa fa-edit"></i> 重命名</button>' +
                                 '<button class="dropdown-item venv-toggle-lock" data-id="' + v.id + '" data-locked="' + locked + '"><i class="fa ' + lockIcon + '"></i> ' + lockLabel + '</button>' +
                                 '<div class="dropdown-divider"></div>' +
-                                '<button class="dropdown-item text-danger venv-delete' + (locked ? ' disabled' : '') + '" data-id="' + v.id + '" data-name="' + v.name + '" data-locked="' + locked + '" data-path="' + v.venv_path + '"' + (locked ? ' disabled' : '') + '><i class="fa fa-trash"></i> 彻底删除</button>' +
-                                '<button class="dropdown-item text-warning venv-remove-record' + (locked ? ' disabled' : '') + '" data-id="' + v.id + '" data-name="' + v.name + '" data-locked="' + locked + '"' + (locked ? ' disabled' : '') + '><i class="fa fa-eraser"></i> 仅删除记录</button>' +
+                                (!locked ? '<button class="dropdown-item text-danger venv-delete" data-id="' + v.id + '" data-name="' + v.name + '" data-locked="' + locked + '" data-path="' + v.venv_path + '"><i class="fa fa-trash"></i> 彻底删除</button>' +
+                                '<button class="dropdown-item text-warning venv-remove-record" data-id="' + v.id + '" data-name="' + v.name + '" data-locked="' + locked + '"><i class="fa fa-eraser"></i> 仅删除记录</button>' : '') +
                             '</div>' +
                         '</div>' +
                     '</td>' +
@@ -405,15 +419,38 @@ $(function () {
                     {icon: 5, title: '已拦截', btn: ['知道了']});
                 return;
             }
-            layer.confirm('确定彻底删除虚拟环境「' + name + '」吗？\n将同时删除目录和记录，此操作不可恢复！',
-                {icon: 2, title: '彻底删除虚拟环境'}, function (idx) {
-                layer.close(idx);
-                $.post('{% url 'python_installer:api_venv_delete' %}', {
-                    venv_id: id, delete_dir: '1', csrfmiddlewaretoken: CSRF
-                }).done(function (res) {
-                    if (res && res.success) { msg('删除成功', true); loadList(); }
-                    else { msg((res && res.message) || '删除失败', false); }
-                });
+            $('#venv-del-tip').text('确定彻底删除虚拟环境「' + name + '」吗？\n将同时删除目录和记录，此操作不可恢复！');
+            $('#confirm-venv-del').prop('checked', false);
+            $('#venv-del-confirm').prop('disabled', true);
+            var vIdx = layer.open({
+                type: 1,
+                title: '彻底删除虚拟环境',
+                content: $('#venv-del-form'),
+                area: ['460px', '280px'],
+                btn: [],
+                success: function (layero) {
+                    layero.find('#confirm-venv-del').on('change', function () {
+                        $('#venv-del-confirm').prop('disabled', !this.checked);
+                    });
+                    layero.find('#venv-del-cancel').on('click', function () {
+                        layer.close(vIdx);
+                    });
+                    layero.find('#venv-del-confirm').on('click', function () {
+                        if (!$('#confirm-venv-del').is(':checked')) return;
+                        layer.close(vIdx);
+                        var loadIdx = layer.msg('正在删除虚拟环境...', {icon: 16, shade: [0.3, '#000'], time: 0});
+                        $.post('{% url 'python_installer:api_venv_delete' %}', {
+                            venv_id: id, delete_dir: '1', csrfmiddlewaretoken: CSRF
+                        }).done(function (res) {
+                            layer.close(loadIdx);
+                            if (res && res.success) { msg('删除成功', true); loadList(); }
+                            else { msg((res && res.message) || '删除失败', false); }
+                        }).fail(function () {
+                            layer.close(loadIdx);
+                            msg('网络错误，请重试', false);
+                        });
+                    });
+                }
             });
         });
     });
@@ -431,11 +468,16 @@ $(function () {
             layer.confirm('仅从列表移除「' + name + '」的记录？\n虚拟环境目录将保留在磁盘上。',
                 {icon: 3, title: '删除记录（保留目录）'}, function (idx) {
                 layer.close(idx);
+                var loadIdx = layer.msg('正在移除记录...', {icon: 16, shade: [0.3, '#000'], time: 0});
                 $.post('{% url 'python_installer:api_venv_delete' %}', {
                     venv_id: id, delete_dir: '0', csrfmiddlewaretoken: CSRF
                 }).done(function (res) {
+                    layer.close(loadIdx);
                     if (res && res.success) { msg('已移除记录', true); loadList(); }
                     else { msg((res && res.message) || '操作失败', false); }
+                }).fail(function () {
+                    layer.close(loadIdx);
+                    msg('网络错误，请重试', false);
                 });
             });
         });

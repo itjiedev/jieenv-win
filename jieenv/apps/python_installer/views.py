@@ -332,7 +332,7 @@ def api_installed(request):
 
 @require_POST
 def api_import_installed(request):
-    """探测系统已安装的 Python，清除旧记录后重新写入已安装列表"""
+    """探测系统已安装的 Python，按路径匹配合并，保留手动字段"""
     try:
         result = detect.import_detected()
     except Exception as e:
@@ -340,10 +340,16 @@ def api_import_installed(request):
         return JsonResponse({'success': False, 'message': f'探测失败: {e}'})
     added = result.get('added', [])
     total = result.get('total', 0)
+    updated = result.get('updated', 0)
+    removed = result.get('removed', 0)
+    parts = [f'探测到 {total} 个已安装版本']
     if added:
-        message = f'探测到 {total} 个已安装版本：{", ".join(added)}'
-    else:
-        message = '未探测到已安装的 Python 版本'
+        parts.append(f'新增 {len(added)} 个')
+    if updated:
+        parts.append(f'更新 {updated} 个')
+    if removed:
+        parts.append(f'移除 {removed} 个（系统已卸载）')
+    message = '，'.join(parts)
     return JsonResponse({
         'success': True,
         'message': message,

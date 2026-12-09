@@ -1,3 +1,7 @@
+v1.42.2
+- views.list_fs_dirs: 移除对点开头文件/目录的过滤逻辑，Windows 下 .venv、.git 等
+  名称合法且常被用户需要，不应按 Unix 习惯隐藏
+----------------------------------------
 v1.42.1
 - provider_catalog: 修复 register_provider 中 threading.Timer daemon 参数写法错误
   Timer.__init__ 不接受 daemon 关键字参数（commit ce0aae2 引入），

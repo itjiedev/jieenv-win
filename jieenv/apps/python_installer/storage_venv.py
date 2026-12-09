@@ -1,6 +1,8 @@
+import os
 import uuid
 import logging
 from datetime import datetime
+from pathlib import Path
 
 from jiecore.json_storage import JsonStore
 from .config import VENVS_FILE
@@ -37,6 +39,7 @@ def _ensure_cache():
 
 def list_venvs(owner_record_id: str = None) -> list:
     _ensure_cache()
+    _lazy_repair()
     if owner_record_id:
         return list(_by_owner_cache.get(owner_record_id, []))
     return _store.all()
@@ -133,3 +136,52 @@ def clear_orphan_venvs(owner_ids: list) -> int:
 def count_by_owner(owner_record_id: str) -> int:
     _ensure_cache()
     return len(_by_owner_cache.get(owner_record_id, []))
+
+
+def repair_owner_ids(installed_id_map: dict) -> int:
+    """遍历全部 venv 记录，用 pyvenv.cfg 的 home 字段匹配 installed_id_map，
+    修正 owner_record_id。返回修复数量。
+    installed_id_map: {install_dir_str: record_id_str}
+    """
+    from .venv_utils import read_pyvenv_cfg
+    fixed = 0
+    installed_ids = set(installed_id_map.values())
+
+    for r in list(_store.all()):
+        oid = r.get('owner_record_id', '')
+        if oid and oid in installed_ids:
+            continue
+        cfg = read_pyvenv_cfg(r.get('venv_path', ''))
+        home = (cfg or {}).get('home', '')
+        if home and home in installed_id_map:
+            new_id = installed_id_map[home]
+            if new_id != oid:
+                _store.update(r['id'], owner_record_id=new_id)
+                fixed += 1
+                logger.info('修复 venv owner_record_id: %s -> %s (%s)',
+                            oid, new_id, r.get('venv_path', ''))
+
+    if fixed:
+        _invalidate_cache()
+        logger.info('venv owner_record_id 自动修复完成: %d 条', fixed)
+    return fixed
+
+
+def _lazy_repair():
+    """惰性修复：任何时候 list_venvs 被调用，检测到断链就自动修。"""
+    try:
+        from . import storage as _storage
+        installed = _storage.list_installed()
+        installed_map = {rec['install_dir']: rec['id'] for rec in installed}
+        installed_ids = set(installed_map.values())
+
+        need_fix = False
+        for r in _store.all():
+            oid = r.get('owner_record_id', '')
+            if oid and oid not in installed_ids:
+                need_fix = True
+                break
+        if need_fix:
+            repair_owner_ids(installed_map)
+    except Exception as e:
+        logger.debug('lazy repair skipped: %s', e)

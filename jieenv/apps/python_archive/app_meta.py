@@ -2,7 +2,7 @@ meta = {
     # 基础信息
     'app_name': 'python_archive',
     'display_name': 'python-独立版本模式',
-    'version': '1.8.1',
+    'version': '1.8.2',
     'description': '使用基于压缩包的方式安装python环境，可实现python各个版本的环境独立存在，互相切换。不支持升级。',
     "is_platform_fixed": False,
     "is_enabled": True,

@@ -1,3 +1,15 @@
+v1.18.2
+- 探测重建 installed 记录改用 python_exe 绝对路径的确定性哈希 ID，
+  解决每次探测 clear_all + uuid4 导致 venv owner_record_id 断链
+- storage_venv 新增 repair_owner_ids() 自动修复（主动 + 惰性兜底），
+  探测后自动对齐遗留 venv 数据
+- 虚拟环境删除操作加 layer.msg 带文字 loading 提示
+- 锁定记录的卸载/从列表移除/虚拟环境删除菜单完全隐藏（Django 条件渲染 + JS 动态同步）
+- 探测逻辑不再 clear_all 全量重建，改为按 python_exe 路径匹配合并，
+  保留 locked / is_py_default / is_path_default 等用户手动字段
+- 解释器列表虚拟环境列永远显示可点击徽章（0 也可点，灰色 badge-secondary）
+- 危险操作（卸载解释器/彻底删除虚拟环境）改用 layer.open 自定义确认复选框
+----------------------------------------------------------------------
 v1.18.1
 - 修复同 minor 系列自动升级时 Include_launcher/Include_pip/PrependPath 强制覆盖旧版设置的 bug，
   升级模式下前端未显式传参时后端不再硬编码这些 Option，让官方 Installer 自行继承旧版

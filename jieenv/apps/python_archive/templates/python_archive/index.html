@@ -49,13 +49,13 @@
             </td>
             <td>{% if item.is_path_default %}<b class="text-success">默认</b>{% else %}-{% endif %}</td>
             <td>
+                <a href="{% url 'python_archive:venv_list' item.id %}">
                 {% if item.venv_count > 0 %}
-                <a href="{% url 'python_archive:venv_list' item.id %}" class="badge badge-primary" style="text-decoration:none">
-                    {{ item.venv_count }}
-                </a>
+                    <span class="badge badge-primary">{{ item.venv_count }}</span>
                 {% else %}
-                <span class="text-muted">-</span>
+                    <span class="badge badge-secondary">0</span>
                 {% endif %}
+                </a>
             </td>
             <td style="overflow:hidden">
                 <div class="d-flex align-items-center flex-wrap" style="gap:4px">
@@ -98,19 +98,19 @@
                             {{ item.locked|yesno:'解锁记录,锁定记录' }}
                         </button>
                         <div class="dropdown-divider"></div>
-                        <button type="button" class="dropdown-item act-uninstall-gui {{ item.locked|yesno:'disabled,' }}"
+                        {% if not item.locked %}
+                        <button type="button" class="dropdown-item act-uninstall-gui"
                                 data-id="{{ item.id }}" data-name="{{ item.name }}"
-                                data-locked="{{ item.locked|yesno:'true,false' }}"
-                                data-venv-count="{{ item.venv_count }}"
-                                {{ item.locked|yesno:'disabled,' }}>
+                                data-locked="false"
+                                data-venv-count="{{ item.venv_count }}">
                                 <span class="text-danger"><i class="fa fa-trash"></i> 卸载</span>
                         </button>
-                        <button type="button" class="dropdown-item act-del-record {{ item.locked|yesno:'disabled,' }}"
+                        <button type="button" class="dropdown-item act-del-record"
                                 data-id="{{ item.id }}"
-                                data-locked="{{ item.locked|yesno:'true,false' }}"
-                                data-venv-count="{{ item.venv_count }}"
-                                {{ item.locked|yesno:'disabled,' }}><i class="fa fa-eraser"></i> 从列表移除
+                                data-locked="false"
+                                data-venv-count="{{ item.venv_count }}"><i class="fa fa-eraser"></i> 从列表移除
                         </button>
+                        {% endif %}
                     </div>
                 </div>
             </td>
@@ -120,6 +120,20 @@
         {% endfor %}
     </tbody>
 </table>
+    </div>
+</div>
+
+{# 卸载确认弹窗内容 #}
+<div id="uninstall-form" style="display:none; padding:20px;">
+    <p id="uninstall-tip" class="text-muted"></p>
+    <hr style="margin:12px 0;">
+    <div class="custom-control custom-checkbox mb-3">
+        <input type="checkbox" class="custom-control-input" id="confirm-uninstall">
+        <label class="custom-control-label" for="confirm-uninstall">我已确认，该操作将删除安装目录并清理环境变量</label>
+    </div>
+    <div class="text-right">
+        <button type="button" class="btn btn-default btn-sm" id="uninstall-cancel">取消</button>
+        <button type="button" class="btn btn-danger btn-sm" id="uninstall-confirm" disabled style="margin-left:8px;">卸载</button>
     </div>
 </div>
 {% endblock %}
@@ -340,36 +354,55 @@ $(function () {
                     + '</br>• 但<b>物理文件夹不会被删除</b>，可手动迁移或删除'
                     + '</br>• 卸载后这些 venv 的 pyvenv.cfg/home 会指向失效的解释器';
             }
-            layer.confirm(msg, {icon: 3, title: '确认卸载'}, function (index) {
-                layer.close(index);
-                $.post('{% url "python_archive:api_uninstall_gui" %}', {
-                    id: id,
-                    csrfmiddlewaretoken: CSRF
-                }).done(function (res) {
-                    if (res && res.blocked) {
-                        layer.alert(res.message, {icon: 5, title: '已拦截', btn: ['知道了']});
-                        return;
-                    }
-                    if (!res || !res.success || !res.task_id) {
-                        layer.msg((res && res.message) || '创建卸载任务失败', {icon: 2, time: 3000});
-                        return;
-                    }
-                    JieTaskLog.open({
-                        title: '卸载 ' + name,
-                        taskId: res.task_id,
-                        width: '640px',
-                        height: '480px',
-                        logHeight: 320,
-                        onSuccess: function () {
-                            setTimeout(function () { location.reload(); }, 300);
-                        },
-                        onFail: function (result) {
-                            layer.msg((result && result.message) || '卸载失败', {icon: 2, time: 3500});
-                        }
+            $('#uninstall-tip').html(msg);
+            $('#confirm-uninstall').prop('checked', false);
+            $('#uninstall-confirm').prop('disabled', true);
+            var unIdx = layer.open({
+                type: 1,
+                title: '确认卸载 ' + name,
+                content: $('#uninstall-form'),
+                area: ['460px', '300px'],
+                btn: [],
+                success: function (layero) {
+                    layero.find('#confirm-uninstall').on('change', function () {
+                        $('#uninstall-confirm').prop('disabled', !this.checked);
                     });
-                }).fail(function () {
-                    layer.msg('请求失败，请检查网络', {icon: 2, time: 3000});
-                });
+                    layero.find('#uninstall-cancel').on('click', function () {
+                        layer.close(unIdx);
+                    });
+                    layero.find('#uninstall-confirm').on('click', function () {
+                        if (!$('#confirm-uninstall').is(':checked')) return;
+                        layer.close(unIdx);
+                        $.post('{% url "python_archive:api_uninstall_gui" %}', {
+                            id: id,
+                            csrfmiddlewaretoken: CSRF
+                        }).done(function (res) {
+                            if (res && res.blocked) {
+                                layer.alert(res.message, {icon: 5, title: '已拦截', btn: ['知道了']});
+                                return;
+                            }
+                            if (!res || !res.success || !res.task_id) {
+                                layer.msg((res && res.message) || '创建卸载任务失败', {icon: 2, time: 3000});
+                                return;
+                            }
+                            JieTaskLog.open({
+                                title: '卸载 ' + name,
+                                taskId: res.task_id,
+                                width: '640px',
+                                height: '480px',
+                                logHeight: 320,
+                                onSuccess: function () {
+                                    setTimeout(function () { location.reload(); }, 300);
+                                },
+                                onFail: function (result) {
+                                    layer.msg((result && result.message) || '卸载失败', {icon: 2, time: 3500});
+                                }
+                            });
+                        }).fail(function () {
+                            layer.msg('请求失败，请检查网络', {icon: 2, time: 3000});
+                        });
+                    });
+                }
             });
         });
     });

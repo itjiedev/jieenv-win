@@ -286,8 +286,6 @@ def list_fs_dirs(path: str, include_files: bool = False,
                for ext in (ext_filters or []) if ext.strip()}
     dirs, files = [], []
     for entry in entries:
-        if entry.name.startswith('.'):
-            continue
         try:
             if entry.is_dir():
                 dirs.append(entry.name)
