@@ -67,7 +67,7 @@ layui.use(['layer', 'jquery', 'util'], function () {
             }
             var installerType = 'exe';
             var installerLabel = 'Installer（安装版）';
-            var productVersion = '{% if latest.exe %}{{ latest.exe.productVersion }}{% else %}最新版{% endif %}';
+            var productVersion = '{% if latest.productVersion %}{{ latest.productVersion }}{% else %}最新版{% endif %}';
             var supportsUpdate = true;
             var mirrorKey = $('#dbeaver-mirror-select').val() || '';
             var mirrorLabel = $('#dbeaver-mirror-select option:selected').text();
@@ -149,15 +149,15 @@ layui.use(['layer', 'jquery', 'util'], function () {
 
             <div class="form-group row">
                 <label class="col-sm-3 col-form-label">版本</label>
-                <div class="col-sm-9 text-bold">{% if latest.exe %}{{ latest.exe.productVersion }}{% endif %}</div>
+                <div class="col-sm-9 text-bold">{% if latest.productVersion %}{{ latest.productVersion }}{% endif %}</div>
             </div>
 
             <div class="form-group row">
                 <label class="col-sm-3 col-form-label">下载源</label>
                 <div class="col-sm-9">
-                    {% if latest.exe.mirrors %}
+                    {% if latest.mirrors %}
                     <select class="form-control form-control-sm" id="dbeaver-mirror-select" name="dbeaver_mirror">
-                        {% for m in latest.exe.mirrors %}
+                        {% for m in latest.mirrors %}
                         <option value="{{ m.key }}" data-url="{{ m.url }}">{{ m.label }}</option>
                         {% endfor %}
                     </select>

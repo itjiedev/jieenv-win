@@ -1,3 +1,6 @@
+v1.56.3
+- devtools v1.3.1：修复 DBeaver 版本列表页面反复抓取刷新的死循环 bug
+----------------------------------------
 v1.56.2
 - jiecore v1.42.2：公共目录选择器移除 startswith('.') 过滤，显示 .venv 等点开头文件夹
 - python_installer v1.18.2：探测不再 clear_all 全量重建，按 python_exe 路径匹配合并，保留锁定等手动字段；

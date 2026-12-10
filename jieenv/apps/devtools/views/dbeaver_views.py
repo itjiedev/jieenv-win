@@ -76,13 +76,12 @@ class DbeaverVersionsView(DevtoolsMixin, TemplateView):
             latest_all = get_dbeaver_latest_all(refresh=False, allow_fetch=False)
         except Exception:
             latest_all = {}
-        has_data = bool(latest_all) and any(latest_all.values())
+        has_data = bool(latest_all)
         context['need_fetch'] = not has_data
         context['latest_all'] = latest_all
         context['installer_labels'] = DBEAVER_INSTALLER_LABELS
-        first_info = next((v for v in latest_all.values() if v), {})
-        context['product_version'] = first_info.get('productVersion', '')
-        context['fetched_at'] = first_info.get('fetched_at', '')
+        context['product_version'] = latest_all.get('productVersion', '')
+        context['fetched_at'] = latest_all.get('fetched_at', '')
         context['current_dbeaver'] = get_dbeaver_options() or {}
         context['latest_json'] = json.dumps(latest_all, ensure_ascii=False)
         return context
@@ -162,7 +161,7 @@ def api_dbeaver_install(request):
     except Exception as e:
         return JsonResponse({'success': False, 'message': f'获取 DBeaver 最新版失败: {e}'})
 
-    info = latest_all.get(installer_type)
+    info = latest_all
     if not info:
         return JsonResponse({'success': False, 'message': '没有可用的下载信息，请先从官网抓取最新版本'})
 

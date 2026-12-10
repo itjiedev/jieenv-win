@@ -2,7 +2,7 @@ meta = {
     'app_name': 'mainapp',
     'display_name': '主应用',
     'version': '1.3.7',
-    'platform_version': '1.56.2',
+    'platform_version': '1.56.3',
     "is_platform_fixed": True,
     "is_enabled": True,
     'is_root': True,

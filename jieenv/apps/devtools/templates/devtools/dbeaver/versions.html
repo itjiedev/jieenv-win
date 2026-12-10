@@ -64,7 +64,7 @@ layui.use(function () {
     'btn-download': function () {
       var $btn = $(this);
       var installerType = $btn.attr('installer_type') || 'exe';
-      var info = latestAll[installerType] || {};
+      var info = latestAll || {};
       var filename = info.filename || 'dbeaver-latest.exe';
       var mirrors = info.mirrors || [];
 
@@ -126,18 +126,15 @@ layui.use(function () {
         </button>
     </div>
 </div>
+</div>
 
-<div class="card-body">
 {% if latest_all %}
-<div class="row">
-{% for installer_type, info in latest_all.items %}
-{% if info %}
-    <div class="col-md-6 col-12 col-sm-6">
+    <div class="col-md-12 col-12 col-sm-6">
         <div class="card">
             <div class="card-header">
                 <h5 class="m-0">
-                    <span class="text-info text-bold">{{ info.installer_label }}</span>
-                    {% if current_dbeaver and current_dbeaver.installType == installer_type %}
+                    <span class="text-info text-bold">{{ latest_all.installer_label }}</span>
+                    {% if current_dbeaver and current_dbeaver.installType == 'exe' %}
                     <span class="badge badge-success ml-2">当前已安装</span>
                     {% endif %}
                 </h5>
@@ -146,34 +143,30 @@ layui.use(function () {
                 <table class="table table-sm table-borderless mb-0">
                     <tr>
                         <th style="width:110px;">版本号</th>
-                        <td>{{ info.productVersion|default:"—" }}</td>
+                        <td>{{ latest_all.productVersion|default:"—" }}</td>
                     </tr>
                     <tr>
                         <th>文件名</th>
-                        <td><code>{{ info.filename|default:"—" }}</code></td>
+                        <td><code>{{ latest_all.filename|default:"—" }}</code></td>
                     </tr>
                 </table>
             </div>
             <div class="card-footer text-right">
                 <button type="button" class="btn btn-outline-info btn-sm"
                         lay-on="btn-download"
-                        installer_type="{{ installer_type }}">下载</button>
+                        installer_type="exe">下载</button>
                 {% if not current_dbeaver %}
-                <a href="{% url 'devtools:dbeaver_install' %}?installer_type={{ installer_type }}"
+                <a href="{% url 'devtools:dbeaver_install' %}?installer_type=exe"
                    class="btn btn-primary btn-sm ml-1">安装</a>
                 {% endif %}
             </div>
         </div>
     </div>
-{% endif %}
-{% endfor %}
-</div>
 {% else %}
 <div class="text-center text-muted py-5">
     <i class="fa fa-inbox fa-3x mb-3"></i>
     <p>暂无版本缓存，请点击右上角"重新抓取"按钮从官网获取。</p>
 </div>
 {% endif %}
-</div>
-</div>
+
 {% endblock %}

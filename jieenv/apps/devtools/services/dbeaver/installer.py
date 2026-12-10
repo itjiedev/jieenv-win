@@ -86,16 +86,14 @@ def _parse_version_from_page(html: str) -> str:
 def _build_result(version: str) -> dict:
     mirrors = _build_mirrors(version)
     return {
-        'exe': {
-            'installer_type': 'exe',
-            'installer_label': INSTALLER_LABELS['exe'],
-            'productVersion': version,
-            'mirrors': mirrors,
-            'url': mirrors[0]['url'],
-            'filename': f'dbeaver-ce-{version}-windows-x86_64.exe',
-            'supports_update': True,
-            'fetched_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        }
+        'installer_type': 'exe',
+        'installer_label': INSTALLER_LABELS['exe'],
+        'productVersion': version,
+        'mirrors': mirrors,
+        'url': mirrors[0]['url'],
+        'filename': f'dbeaver-ce-{version}-windows-x86_64.exe',
+        'supports_update': True,
+        'fetched_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
     }
 
 
