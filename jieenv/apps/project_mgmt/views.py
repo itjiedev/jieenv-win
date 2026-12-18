@@ -1,4 +1,4 @@
-﻿import json
+import json
 import logging
 import os
 import random
@@ -467,14 +467,19 @@ class BindingFormApiView(ProjectMgmtMixin, View):
 
                 if field.get('ui_widget') == 'dir_with_base':
                     full = field.get('default', '') or ''
+                    _original_full = str(full) if full else ''
+                    if isinstance(full, str) and dir_slug and '{dir_slug}' in full:
+                        full = full.replace('{dir_slug}', dir_slug)
                     if full and os.path.isabs(str(full)):
                         field['dir_base'] = os.path.dirname(str(full))
                         field['dir_sub'] = os.path.basename(str(full))
                     else:
                         field['dir_base'] = project_dir or ''
-                        field['dir_sub'] = os.path.basename(str(full)) if full else '.venv'
+                        field['dir_sub'] = os.path.basename(str(full)) if full else ('.venv_' + dir_slug if dir_slug else '.venv')
                         if full:
                             field['default'] = os.path.join(project_dir, str(full)) if project_dir else str(full)
+                    if '{dir_slug}' in _original_full:
+                        field['dir_sub_template'] = os.path.basename(_original_full)
 
                 default_from = field.get('default_from')
                 if default_from and not field.get('default'):

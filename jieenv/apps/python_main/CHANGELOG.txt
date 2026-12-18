@@ -1,3 +1,10 @@
+v1.23.0
+- runtime.python provider lifecycle 新增 install_packages_precheck 钩子：
+  用 pip --dry-run 批量解析所有包的可安装性，不下载、不创建 venv、不写入磁盘
+- apps.py 新增 _pip_precheck 函数 + register_service('pip_precheck') 注册：
+  返回 {success, errors, warnings} 结构，供 project_mgmt 预检阶段调用
+
+----------------------------------------
 v1.22.1
 - 依赖门槛上调：jiecore>=1.36.0 → >=1.42.1，配合 provider_catalog Timer 延迟注册机制
 - 清理 python_main.clear_cache 扩展点死代码：

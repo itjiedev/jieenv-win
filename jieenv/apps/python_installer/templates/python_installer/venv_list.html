@@ -2,6 +2,7 @@
 
 {% block provider_content %}
 <span style="display:none">{% csrf_token %}</span>
+<style>a.badge:hover { text-decoration: none; }</style>
 
 <div class="card card-outline card-info mb-2">
     <div class="card-header p-2">
@@ -68,17 +69,17 @@
                     <td>{% if v.locked %}<i class="fa fa-lock text-warning mr-1" title="已锁定（禁止删除）"></i>{% endif %}<b>{{ v.name }}</b></td>
                     <td><code style="font-size:12px">{{ v.venv_path }}</code></td>
                     <td class="pip-count" data-value="{{ v.pip_count }}">
-                        {% if v.pip_count %}{{ v.pip_count }}{% else %}<span class="text-muted">-</span>{% endif %}
+                        {% if v.pip_count %}<a href="{% url 'python_installer:pip_list_venv' v.id %}" class="badge badge-info">{{ v.pip_count }}</a>{% else %}<span class="text-muted">-</span>{% endif %}
                     </td>
                     <td class="status-cell">
                         {% if v.status == 'ready' %}
-                            <span class="badge badge-success" title="虚拟环境正常">&#10003; 就绪</span>
+                            <span class="badge badge-success" title="{{ v.status_reason|default:'虚拟环境正常' }}">✓ {{ v.status_reason|default:'就绪' }}</span>
                         {% elif v.status == 'damaged' %}
-                            <span class="badge badge-warning" title="{{ v.status_reason }}">&#9888; 损坏</span>
+                            <span class="badge badge-warning" title="{{ v.status_reason }}">&#9888; {{ v.status_reason }}</span>
                         {% elif v.status == 'owner_lost' %}
-                            <span class="badge badge-danger" title="{{ v.status_reason }}">&#10007; 归属丢失</span>
+                            <span class="badge badge-danger" title="{{ v.status_reason }}">&#10007; {{ v.status_reason }}</span>
                         {% elif v.status == 'missing' %}
-                            <span class="badge badge-danger" title="目录已不存在">&#10007; 已删除</span>
+                            <span class="badge badge-danger" title="{{ v.status_reason }}">&#10007; {{ v.status_reason }}</span>
                         {% else %}
                             <span class="badge badge-secondary">未知</span>
                         {% endif %}
@@ -112,11 +113,13 @@
                                         data-path="{{ v.venv_path }}">
                                     <i class="fa fa-trash"></i> 彻底删除（目录+记录）
                                 </button>
+                                <!-- 仅删除记录（保留目录）暂时隐藏，回收站功能上线后恢复
                                 <button class="dropdown-item text-warning venv-remove-record"
                                         data-id="{{ v.id }}" data-name="{{ v.name }}"
                                         data-locked="false">
                                     <i class="fa fa-eraser"></i> 仅删除记录（保留目录）
                                 </button>
+                                -->
                                 {% endif %}
                             </div>
                         </div>
@@ -160,6 +163,7 @@ $(function () {
     var CSRF = $('input[name=csrfmiddlewaretoken]').val();
     var RECORD_ID = '{{ record_id }}';
     var DEFAULT_VENV_ROOT = '{{ default_venv_root }}';
+    var PY_VERSION = '{{ record.version }}';
     var refreshAllUrl = '{% url 'python_installer:api_venv_list' record.id %}';
 
     function msg(text, ok, time) {
@@ -186,14 +190,14 @@ $(function () {
             }
             var rows = list.map(function (v) {
                 var statusHtml = '';
-                if (v.status === 'ready') statusHtml = '<span class="badge badge-success" title="虚拟环境正常">✓ 就绪</span>';
-                else if (v.status === 'damaged') statusHtml = '<span class="badge badge-warning" title="' + (v.status_reason || '') + '">⚠ 损坏</span>';
-                else if (v.status === 'owner_lost') statusHtml = '<span class="badge badge-danger" title="' + (v.status_reason || '') + '">✗ 归属丢失</span>';
-                else if (v.status === 'missing') statusHtml = '<span class="badge badge-danger" title="目录已不存在">✗ 已删除</span>';
+                if (v.status === 'ready') statusHtml = '<span class="badge badge-success" title="' + (v.status_reason || '虚拟环境正常') + '">✓ ' + (v.status_reason || '就绪') + '</span>';
+                else if (v.status === 'damaged') statusHtml = '<span class="badge badge-warning" title="' + (v.status_reason || '') + '">⚠ ' + (v.status_reason || '损坏') + '</span>';
+                else if (v.status === 'owner_lost') statusHtml = '<span class="badge badge-danger" title="' + (v.status_reason || '') + '">✗ ' + (v.status_reason || '归属丢失') + '</span>';
+                else if (v.status === 'missing') statusHtml = '<span class="badge badge-danger" title="' + (v.status_reason || '') + '">✗ ' + (v.status_reason || '目录不存在') + '</span>';
                 else statusHtml = '<span class="badge badge-secondary">未知</span>';
 
-                var pipCountHtml = v.pip_count ? v.pip_count : '<span class="text-muted">-</span>';
                 var pipUrl = '{% url 'python_installer:pip_list_venv' 'PLACEHOLDER' %}'.replace('PLACEHOLDER', v.id);
+                var pipCountHtml = v.pip_count ? '<a href="' + pipUrl + '" class="badge badge-info">' + v.pip_count + '</a>' : '<span class="text-muted">-</span>';
                 var locked = v.locked === true || v.locked === 'true';
                 var lockIcon = locked ? 'fa-lock' : 'fa-unlock';
                 var lockLabel = locked ? '解锁记录' : '锁定记录';
@@ -212,8 +216,7 @@ $(function () {
                                 '<button class="dropdown-item venv-rename" data-id="' + v.id + '" data-name="' + v.name + '"><i class="fa fa-edit"></i> 重命名</button>' +
                                 '<button class="dropdown-item venv-toggle-lock" data-id="' + v.id + '" data-locked="' + locked + '"><i class="fa ' + lockIcon + '"></i> ' + lockLabel + '</button>' +
                                 '<div class="dropdown-divider"></div>' +
-                                (!locked ? '<button class="dropdown-item text-danger venv-delete" data-id="' + v.id + '" data-name="' + v.name + '" data-locked="' + locked + '" data-path="' + v.venv_path + '"><i class="fa fa-trash"></i> 彻底删除</button>' +
-                                '<button class="dropdown-item text-warning venv-remove-record" data-id="' + v.id + '" data-name="' + v.name + '" data-locked="' + locked + '"><i class="fa fa-eraser"></i> 仅删除记录</button>' : '') +
+                                (!locked ? '<button class="dropdown-item text-danger venv-delete" data-id="' + v.id + '" data-name="' + v.name + '" data-locked="' + locked + '" data-path="' + v.venv_path + '"><i class="fa fa-trash"></i> 彻底删除</button>' /* + '<button class="dropdown-item text-warning venv-remove-record" data-id="' + v.id + '" data-name="' + v.name + '" data-locked="' + locked + '"><i class="fa fa-eraser"></i> 仅删除记录</button>' */ : '') +
                             '</div>' +
                         '</div>' +
                     '</td>' +
@@ -233,11 +236,12 @@ $(function () {
     function openCreateDialog() {
         layui.use('layer', function () {
             var layer = layui.layer;
+            var defaultName = 'python' + PY_VERSION.replace(/[^a-zA-Z0-9]/g, '') + '_installer_venv';
             var html =
                 '<div style="padding:15px 18px 5px">' +
                 '  <div class="form-group">' +
                 '    <label>虚拟环境名称</label>' +
-                '    <input id="cv-name" type="text" class="form-control" value="venv" maxlength="50" placeholder="例如: myenv">' +
+                '    <input id="cv-name" type="text" class="form-control" value="' + defaultName + '" maxlength="50" placeholder="例如: myenv">' +
                 '  </div>' +
                 '  <div class="form-group">' +
                 '    <label>保存路径</label>' +
@@ -509,11 +513,12 @@ $(function () {
                     if (res && res.success) {
                         var sc = row.querySelector('.status-cell');
                         var pc = row.querySelector('.pip-count');
-                        if (res.status === 'ready') sc.innerHTML = '<span class="badge badge-success">✓ 就绪</span>';
-                        else if (res.status === 'damaged') sc.innerHTML = '<span class="badge badge-warning" title="' + (res.reason || '') + '">⚠ 损坏</span>';
-                        else if (res.status === 'owner_lost') sc.innerHTML = '<span class="badge badge-danger">✗ 归属丢失</span>';
-                        else sc.innerHTML = '<span class="badge badge-danger">✗ 已删除</span>';
-                        if (pc) pc.innerHTML = res.pip_count ? res.pip_count : '<span class="text-muted">-</span>';
+                        if (res.status === 'ready') sc.innerHTML = '<span class="badge badge-success" title="' + (res.reason || '虚拟环境正常') + '">✓ ' + (res.reason || '就绪') + '</span>';
+                        else if (res.status === 'damaged') sc.innerHTML = '<span class="badge badge-warning" title="' + (res.reason || '') + '">⚠ ' + (res.reason || '损坏') + '</span>';
+                        else if (res.status === 'owner_lost') sc.innerHTML = '<span class="badge badge-danger" title="' + (res.reason || '') + '">✗ ' + (res.reason || '归属丢失') + '</span>';
+                        else sc.innerHTML = '<span class="badge badge-danger" title="' + (res.reason || '') + '">✗ ' + (res.reason || '目录不存在') + '</span>';
+                        var pipUrlTpl = '{% url 'python_installer:pip_list_venv' 'PLACEHOLDER' %}';
+                        if (pc) pc.innerHTML = res.pip_count ? '<a href="' + pipUrlTpl.replace('PLACEHOLDER', vid) + '" class="badge badge-info">' + res.pip_count + '</a>' : '<span class="text-muted">-</span>';
                         done++;
                     }
                 }).always(next);

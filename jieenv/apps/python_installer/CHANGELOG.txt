@@ -1,3 +1,10 @@
+v1.18.3
+- 修复打开虚拟环境终端时 activate.bat 路径被手动加引号导致 cmd 报错
+- 虚拟环境列表包数改为可点击 badge 链接，直接跳转 pip 包管理
+- 新建虚拟环境默认名改为 python{version}_installer_venv
+- 虚拟环境状态文案统一取后端 reason，missing 改为"目录不存在"
+- 隐藏虚拟环境"仅删除记录"菜单，防止产生孤儿虚拟环境目录
+----------------------------------------
 v1.18.2
 - 探测重建 installed 记录改用 python_exe 绝对路径的确定性哈希 ID，
   解决每次探测 clear_all + uuid4 导致 venv owner_record_id 断链

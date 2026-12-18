@@ -11,10 +11,14 @@
   * 输入参数合法性检查
 """
 import os
+import sys
 import time
 import string
+import shutil
 import logging
 import threading
+import ctypes
+from datetime import datetime
 from pathlib import Path
 from django.shortcuts import render, redirect
 from django.contrib import messages
@@ -226,15 +230,67 @@ def do_sync_apps():
         return {'success': False, 'message': f'同步应用失败: {e}'}
 
 
+def _get_volume_name(drive: str) -> str:
+    try:
+        buf = ctypes.create_unicode_buffer(256)
+        ctypes.windll.kernel32.GetVolumeInformationW(
+            drive, buf, 256, None, None, None, None, 0
+        )
+        return buf.value
+    except Exception:
+        return ''
+
+
+def _build_disk_info() -> list[dict]:
+    disks = []
+    for letter in string.ascii_uppercase:
+        drive = f'{letter}:\\'
+        if not os.path.exists(drive):
+            continue
+        try:
+            usage = shutil.disk_usage(drive)
+            volume_name = _get_volume_name(drive)
+            disks.append({
+                'drive': letter + ':',
+                'path': drive,
+                'volume_name': volume_name,
+                'total': usage.total,
+                'used': usage.used,
+                'free': usage.free,
+                'percent_used': round(usage.used / usage.total * 100, 1) if usage.total else 0,
+            })
+        except Exception:
+            continue
+    return disks
+
+
+def _is_hidden_entry(path_obj: Path) -> bool:
+    try:
+        if path_obj.name.startswith('.'):
+            return True
+        st = path_obj.stat()
+        if hasattr(st, 'st_file_attributes') and (st.st_file_attributes & 0x2):
+            return True
+    except (PermissionError, OSError):
+        pass
+    return False
+
+
 def list_fs_dirs(path: str, include_files: bool = False,
-                 ext_filters: list[str] | None = None) -> dict:
+                 ext_filters: list[str] | None = None,
+                 show_hidden: bool = True) -> dict:
     """
     列出指定目录下的子目录（纯逻辑，无 HTTP 依赖，供目录/文件选择器使用）。
     path 为空时返回盘符列表。
     include_files=True 时同时返回文件列表 files，ext_filters 为扩展名白名单
     （如 ['.zip', '.ini']，忽略大小写），缺省不限类型；此时若 path 指向单个
     文件，则返回其父目录列表并携带 selected 文件名（便于回填选中态）。
-    返回 dict: {path, parent, dirs: [名称], files?: [名称], selected?: 文件名}
+
+    返回 dict:
+      {path, parent, dirs: [名称], files?: [名称], selected?: 文件名,
+       dirs_detail?: [{name, path, mtime, size}],
+       files_detail?: [{name, path, mtime, size}],
+       disk_info?: [{drive, path, volume_name, total, used, free, percent_used}]}
     目录不存在时不报错，回退为盘符列表并携带 requested（用户请求的原路径）与
     fallback=True，供前端保留输入框内容；路径不可读/无权访问时抛 ValueError。
     """
@@ -242,7 +298,8 @@ def list_fs_dirs(path: str, include_files: bool = False,
         dirs = [f'{letter}:\\'
                 for letter in string.ascii_uppercase
                 if os.path.exists(f'{letter}:\\')]
-        result = {'path': '', 'parent': '', 'dirs': dirs}
+        result = {'path': '', 'parent': '', 'dirs': dirs,
+                  'disk_info': _build_disk_info()}
         if include_files:
             result['files'] = []
         return result
@@ -250,7 +307,6 @@ def list_fs_dirs(path: str, include_files: bool = False,
     path = path.strip().strip('"')
     root = Path(path)
     selected_file = ''
-    # 文件模式下允许直接定位到文件：改列其父目录并记住该文件
     try:
         if include_files and root.is_file():
             selected_file = root.name
@@ -260,17 +316,14 @@ def list_fs_dirs(path: str, include_files: bool = False,
     try:
         valid = root.exists() and root.is_dir()
     except (PermissionError, OSError):
-        # 受限路径 stat 报错时退化为尝试列目录，由下方 iterdir 报错兼做提示
         valid = True
     if not valid:
-        # 目录不存在（含用户键入的安装目标目录尚未创建）：不再报“目录不存在”错误，
-        # 回退到盘符列表，并原样带回 requested 路径，供前端保留输入框内容、
-        # 用户点“确定”时仍可直接采用该路径（安装时再创建目录）。
         dirs = [f'{letter}:\\'
                 for letter in string.ascii_uppercase
                 if os.path.exists(f'{letter}:\\')]
         result = {'path': '', 'parent': '', 'dirs': dirs,
-                  'requested': path, 'fallback': True}
+                  'requested': path, 'fallback': True,
+                  'disk_info': _build_disk_info()}
         if include_files:
             result['files'] = []
         return result
@@ -285,19 +338,59 @@ def list_fs_dirs(path: str, include_files: bool = False,
                else '.' + ext.strip().lower()
                for ext in (ext_filters or []) if ext.strip()}
     dirs, files = [], []
+    dirs_detail, files_detail = [], []
+    root_str = str(root)
+
+    def _join(name: str) -> str:
+        if not root_str:
+            return name
+        if root_str.endswith(('\\', '/')):
+            return root_str + name
+        return root_str + os.sep + name
+
     for entry in entries:
+        if not show_hidden and _is_hidden_entry(entry):
+            continue
         try:
             if entry.is_dir():
                 dirs.append(entry.name)
+                try:
+                    st = entry.stat()
+                    dirs_detail.append({
+                        'name': entry.name,
+                        'path': _join(entry.name),
+                        'mtime': datetime.fromtimestamp(st.st_mtime).strftime('%Y-%m-%d %H:%M'),
+                        'size': 0,
+                    })
+                except (PermissionError, OSError):
+                    dirs_detail.append({
+                        'name': entry.name, 'path': _join(entry.name),
+                        'mtime': '', 'size': 0,
+                    })
             elif include_files and entry.is_file():
                 if not filters or any(entry.name.lower().endswith(ext) for ext in filters):
                     files.append(entry.name)
+                    try:
+                        st = entry.stat()
+                        files_detail.append({
+                            'name': entry.name,
+                            'path': _join(entry.name),
+                            'mtime': datetime.fromtimestamp(st.st_mtime).strftime('%Y-%m-%d %H:%M'),
+                            'size': st.st_size,
+                        })
+                    except (PermissionError, OSError):
+                        files_detail.append({
+                            'name': entry.name, 'path': _join(entry.name),
+                            'mtime': '', 'size': 0,
+                        })
         except (PermissionError, OSError):
             continue
     parent = str(root.parent) if str(root.parent) != str(root) else ''
-    result = {'path': str(root), 'parent': parent, 'dirs': dirs}
+    result = {'path': str(root), 'parent': parent, 'dirs': dirs,
+              'dirs_detail': dirs_detail}
     if include_files:
         result['files'] = files
+        result['files_detail'] = files_detail
         if selected_file:
             result['selected'] = selected_file
     return result
@@ -314,14 +407,17 @@ def api_ping(request):
 @require_GET
 def api_fs_dirs(request):
     """列出目录下的子目录（供通用目录选择器使用），path 为空时返回盘符列表。
-    参数: files=1 时同时返回文件列表；exts=.zip,.ini 按扩展名过滤文件"""
+    参数: files=1 时同时返回文件列表；exts=.zip,.ini 按扩展名过滤文件；
+    hidden=1 时显示隐藏文件/目录（默认过滤）"""
     include_files = request.GET.get('files') == '1'
+    show_hidden = request.GET.get('hidden') == '1'
     exts = [e.strip() for e in request.GET.get('exts', '').split(',') if e.strip()]
     try:
         return JsonResponse({'success': True,
                              **list_fs_dirs(request.GET.get('path', ''),
                                             include_files=include_files,
-                                            ext_filters=exts or None)})
+                                            ext_filters=exts or None,
+                                            show_hidden=show_hidden)})
     except ValueError as e:
         return JsonResponse({'success': False, 'message': str(e)})
     except Exception as e:
@@ -380,6 +476,101 @@ def api_fs_open_dir(request):
     """在资源管理器中打开目录（通用能力，供各应用前端调用）。
     参数: path=目录全路径"""
     return JsonResponse(open_directory(request.POST.get('path', '')))
+
+
+@require_POST
+def api_fs_mkdir(request):
+    """创建目录（通用能力，供目录选择器等前端调用）。
+    参数: path=父目录全路径；name=新目录名
+    返回: {success, path, message}"""
+    parent = request.POST.get('path', '').strip()
+    name = request.POST.get('name', '').strip()
+    if not parent or not name:
+        return JsonResponse({'success': False, 'message': '父路径和目录名不能为空'})
+    if os.sep in name or '/' in name:
+        return JsonResponse({'success': False, 'message': '目录名不能包含路径分隔符'})
+    if not os.path.isdir(parent):
+        return JsonResponse({'success': False, 'message': '父目录不存在'})
+    new_path = os.path.join(parent, name)
+    if os.path.exists(new_path):
+        return JsonResponse({'success': False, 'message': '目录已存在'})
+    try:
+        os.makedirs(new_path, exist_ok=False)
+        return JsonResponse({'success': True, 'path': new_path, 'message': '目录创建成功'})
+    except PermissionError:
+        return JsonResponse({'success': False, 'message': '权限不足，无法创建目录'})
+    except OSError as e:
+        return JsonResponse({'success': False, 'message': f'创建失败: {e}'})
+
+
+@require_POST
+def api_fs_rename(request):
+    """重命名文件或文件夹（通用能力）。
+    参数: path=原路径全路径；name=新名称
+    返回: {success, path, message}"""
+    old_path = request.POST.get('path', '').strip()
+    new_name = request.POST.get('name', '').strip()
+    if not old_path or not new_name:
+        return JsonResponse({'success': False, 'message': '原路径和新名称不能为空'})
+    if os.sep in new_name or '/' in new_name:
+        return JsonResponse({'success': False, 'message': '名称不能包含路径分隔符'})
+    if not os.path.exists(old_path):
+        return JsonResponse({'success': False, 'message': '原路径不存在'})
+    parent = os.path.dirname(old_path)
+    new_path = os.path.join(parent, new_name)
+    if os.path.exists(new_path):
+        return JsonResponse({'success': False, 'message': '目标名称已存在'})
+    try:
+        os.rename(old_path, new_path)
+        return JsonResponse({'success': True, 'path': new_path, 'message': '重命名成功'})
+    except PermissionError:
+        return JsonResponse({'success': False, 'message': '权限不足，无法重命名'})
+    except OSError as e:
+        return JsonResponse({'success': False, 'message': f'重命名失败: {e}'})
+
+
+@require_POST
+def api_fs_recycle(request):
+    """删除文件或文件夹到回收站（通用能力，Windows API SHFileOperationW）。
+    参数: path=要删除的全路径
+    返回: {success, message}"""
+    target = request.POST.get('path', '').strip()
+    if not target:
+        return JsonResponse({'success': False, 'message': '路径不能为空'})
+    if not os.path.exists(target):
+        return JsonResponse({'success': False, 'message': '路径不存在'})
+    try:
+        class SHFILEOPSTRUCT(ctypes.Structure):
+            _fields_ = [
+                ('hwnd', ctypes.c_void_p),
+                ('wFunc', ctypes.c_uint),
+                ('pFrom', ctypes.c_wchar_p),
+                ('pTo', ctypes.c_wchar_p),
+                ('fFlags', ctypes.c_ushort),
+                ('fAnyOperationsAborted', ctypes.c_bool),
+                ('hNameMappings', ctypes.c_void_p),
+                ('lpszProgressTitle', ctypes.c_wchar_p),
+            ]
+        FO_DELETE = 3
+        FOF_ALLOWUNDO = 0x40
+        op = SHFILEOPSTRUCT()
+        op.wFunc = FO_DELETE
+        op.pFrom = target + '\0'
+        op.pTo = None
+        op.fFlags = FOF_ALLOWUNDO
+        op.fAnyOperationsAborted = False
+        op.hwnd = None
+        op.hNameMappings = None
+        op.lpszProgressTitle = None
+        result = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+        if result == 0 and not op.fAnyOperationsAborted:
+            return JsonResponse({'success': True, 'message': '已移至回收站'})
+        elif op.fAnyOperationsAborted:
+            return JsonResponse({'success': False, 'message': '操作已取消'})
+        else:
+            return JsonResponse({'success': False, 'message': f'删除失败，错误码: {result}'})
+    except Exception as e:
+        return JsonResponse({'success': False, 'message': f'删除失败: {e}'})
 
 
 @require_GET

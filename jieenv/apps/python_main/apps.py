@@ -225,6 +225,91 @@ def _pip_install(context):
     }
 
 
+def _pip_precheck(context):
+    import logging as _logging
+    import os as _os
+    import subprocess
+
+    _log = _logging.getLogger(__name__)
+    ctx = context or {}
+    packages = (ctx.get('packages') or '').strip()
+    python_exe = ctx.get('python_exe', '') or ''
+    on_output = ctx.get('on_output')
+
+    if not packages:
+        return {'success': True, 'message': '包列表为空，无需预检', 'errors': [], 'warnings': []}
+
+    if not python_exe or not _os.path.isfile(python_exe):
+        _log.warning('_pip_precheck: 无可用 python_exe，跳过预检')
+        return {'success': True, 'message': '无可用 Python 解释器，跳过预检', 'errors': [], 'warnings': []}
+
+    creationflags = 0x08000000 if _os.name == 'nt' else 0
+    env = _os.environ.copy()
+    for key in ('PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP'):
+        env.pop(key, None)
+    env['PYTHONUTF8'] = '1'
+
+    pkg_list = [line.strip() for line in packages.splitlines() if line.strip()]
+    cmd = [python_exe, '-m', 'pip', 'install', '--dry-run'] + pkg_list
+
+    _log.info('_pip_precheck: %s', cmd)
+
+    try:
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            creationflags=creationflags, env=env)
+        output_lines = []
+        for line in proc.stdout:
+            line = (line or b'').decode('utf-8', errors='replace').rstrip()
+            if line:
+                output_lines.append(line)
+                if on_output:
+                    on_output(line)
+        proc.wait()
+    except Exception as e:
+        return {
+            'success': False,
+            'message': f'预检执行异常: {e}',
+            'errors': [f'预检执行异常: {e}'],
+            'warnings': [],
+        }
+
+    output_text = '\n'.join(output_lines)
+
+    if proc.returncode == 0:
+        return {
+            'success': True,
+            'message': '所有包预检通过',
+            'errors': [],
+            'warnings': [],
+        }
+
+    pip_errors = []
+    for line in output_lines:
+        lower = line.lower()
+        if any(kw in lower for kw in (
+            'could not find a version',
+            'no matching distribution',
+            'error:',
+            'incompatible',
+        )):
+            pip_errors.append(line.strip())
+
+    if not pip_errors:
+        pip_errors = [f'pip 预检退出码 {proc.returncode}']
+
+    detail_lines = ['包依赖检测错误，错误详情如下：']
+    detail_lines.extend(pip_errors)
+    errors = ['\n'.join(detail_lines)]
+
+    return {
+        'success': False,
+        'message': f'包依赖检测错误: {pip_errors[0] if pip_errors else "未知错误"}',
+        'errors': errors,
+        'warnings': [],
+    }
+
+
 def _run_python_module(context):
     import logging as _logging
     import os as _os
@@ -468,6 +553,11 @@ class PythonConfig(AppConfig):
             'python_main', 'pip_install',
             _pip_install,
             '在已有 venv 里按包名列表安装 (context={packages, target_dir})')
+
+        register_service(
+            'python_main', 'pip_precheck',
+            _pip_precheck,
+            'pip --dry-run 批量预检包可安装性 (context={packages, python_exe})')
 
         register_service(
             'python_main', 'list_python_versions',

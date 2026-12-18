@@ -32,7 +32,7 @@ def on_enable(context):
                      "default": True},
                     {"key": "venv_dir", "label": "虚拟环境目录", "type": "text",
                      "required": True,
-                     "default": ".venv",
+                     "default": ".venv_{dir_slug}",
                      "default_from": "project_dir", "ui_widget": "dir_with_base",
                      },
                     {"key": "system_site", "label": "包含全局 site-packages",
@@ -59,6 +59,16 @@ def on_enable(context):
                      "hint": "每行一个包，支持版本号，如 django>=4.2"},
                     {"key": "target_dir", "label": "目标目录", "type": "text",
                      "default_from": "project_dir", "hint": "虚拟环境所在的项目目录"},
+                ],
+            },
+            "install_packages_precheck": {
+                "service": ("python_main", "pip_precheck"),
+                "service_mode": "context_dict",
+                "config_schema": [
+                    {"key": "packages", "label": "包列表", "type": "textarea", "required": True,
+                     "hint": "每行一个包，支持版本号，如 django>=4.2"},
+                    {"key": "python_exe", "label": "Python 可执行文件", "type": "text",
+                     "required": False, "hint": "用于预检的 Python 解释器（任意有 pip 的版本即可）"},
                 ],
             },
             "run_python_module": {

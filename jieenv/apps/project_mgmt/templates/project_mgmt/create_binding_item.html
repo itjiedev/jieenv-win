@@ -1,4 +1,4 @@
-﻿<div class="binding-form card mb-3 {% if installed %}binding-installed{% elif is_disabled %}binding-disabled{% else %}binding-missing{% endif %}"
+<div class="binding-form card mb-3 {% if installed %}binding-installed{% elif is_disabled %}binding-disabled{% else %}binding-missing{% endif %}"
      data-provider-key="{{ binding.provider_key }}">
     <div class="card-header py-2 d-flex align-items-center justify-content-between">
         <div class="d-flex align-items-center">
@@ -100,6 +100,7 @@
                 <div class="input-group input-group-sm mb-1">
                     <input type="text" class="form-control dir-sub-input"
                            value="{{ field.dir_sub|default:'.venv' }}"
+                           {% if field.dir_sub_template %}data-dir-sub-template="{{ field.dir_sub_template }}"{% endif %}
                            placeholder="目录名">
                 </div>
                 <div class="input-group input-group-sm mb-1">

@@ -1157,7 +1157,7 @@ def api_venv_open_terminal(request):
     venv_path = record.get('venv_path', '')
     venv_scripts = os.path.join(venv_path, 'Scripts')
     bat = os.path.join(venv_scripts, 'activate.bat')
-    activate_cmd = f'"{bat}"' if os.path.exists(bat) else None
+    activate_cmd = bat if os.path.exists(bat) else None
 
     return JsonResponse(env_ops.open_terminal(
         work_dir=venv_path,

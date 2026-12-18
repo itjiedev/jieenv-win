@@ -134,7 +134,10 @@ def _preflight_check(bindings: list, configs: dict,
                 elif default_from == 'dir_slug' and dir_slug:
                     user_config[key] = dir_slug
                 elif default_from == 'project_dir' and project_dir:
-                    user_config[key] = os.path.join(project_dir, str(field.get('default', ''))) if field.get('default') and not os.path.isabs(str(field.get('default', ''))) else project_dir
+                    default_val = str(field.get('default', ''))
+                    if dir_slug and '{dir_slug}' in default_val:
+                        default_val = default_val.replace('{dir_slug}', dir_slug)
+                    user_config[key] = os.path.join(project_dir, default_val) if default_val and not os.path.isabs(default_val) else project_dir
 
             if field.get('type') == 'select' and 'options_from' in field:
                 cap = field['options_from'].get('capability', '')
@@ -219,6 +222,68 @@ def _preflight_check(bindings: list, configs: dict,
                     'provider_key': pk,
                     'message': rr.error_msg or rr.error_code or '预校验调用失败',
                 })
+
+    from . import action_registry as _action_registry
+
+    action_bindings = [b for b in bindings if b.get('type') and not b.get('provider_key')]
+    for ab in action_bindings:
+        target_pk = ab.get('target_provider_key')
+        if not target_pk:
+            continue
+        invoke_action = ab.get('invoke_action')
+        if not invoke_action:
+            ad = _action_registry.get_action_def(ab.get('type', ''))
+            if ad:
+                invoke_action = ad.get('default_invoke_action')
+        if not invoke_action:
+            continue
+
+        precheck_action = invoke_action + '_precheck'
+        provider_def = get_provider(target_pk) or {}
+        lifecycle = provider_def.get('lifecycle') or {}
+        if precheck_action not in lifecycle:
+            continue
+
+        precheck_params = {}
+        ab_params = ab.get('params', {}) or {}
+
+        if invoke_action == 'install_packages':
+            packages = None
+            ao = configs.get('_action_overrides') if isinstance(configs, dict) else None
+            if ao and isinstance(ao, dict):
+                action_id = 'lang_packages:' + (target_pk or '')
+                if action_id in ao and isinstance(ao[action_id], dict):
+                    packages = ao[action_id].get('packages')
+            if packages is None:
+                packages = ab_params.get('packages', [])
+            if isinstance(packages, str):
+                package_list = [p.strip() for p in packages.splitlines() if p.strip()]
+            elif isinstance(packages, list):
+                package_list = [str(p).strip() for p in packages if str(p).strip()]
+            else:
+                package_list = []
+            precheck_params['packages'] = '\n'.join(package_list)
+
+            python_config = configs.get(target_pk, {}) or {}
+            if python_config.get('python_exe'):
+                precheck_params['python_exe'] = python_config['python_exe']
+
+        try:
+            rr = invoke_provider(target_pk, precheck_action, config=precheck_params)
+            if rr.success and isinstance(rr.data, dict):
+                for w in (rr.data.get('warnings') or []):
+                    warnings.append({'provider_key': target_pk, 'message': w})
+                for e in (rr.data.get('errors') or []):
+                    errors.append({'provider_key': target_pk, 'message': e})
+            elif not rr.success:
+                err_msg = rr.error_msg or rr.error_code or '预检失败'
+                if isinstance(rr.data, dict) and rr.data.get('errors'):
+                    for e in rr.data['errors']:
+                        errors.append({'provider_key': target_pk, 'message': str(e)})
+                else:
+                    errors.append({'provider_key': target_pk, 'message': err_msg})
+        except Exception:
+            pass
 
     return errors, warnings
 
@@ -324,7 +389,7 @@ def execute_project_creation(
     tmpl = project_templates.get_template(template_id)
     if tmpl is None:
         _err(errors, '', '模板不存在: %s' % template_id)
-        _log(logs, task, '[fail] 模板不存在: %s' % template_id)
+        _log(logs, task, '[失败] 模板不存在: %s' % template_id)
         return {
             'success': False,
             'project_id': '',
@@ -360,7 +425,7 @@ def execute_project_creation(
                 _new_dir = os.path.join(_parent, _new_sub)
                 if not os.path.exists(_new_dir):
                     break
-            _log(logs, task, '[warn] 项目目录名 "%s" %s，自动调整为 "%s"' % (_sub, _reason, _new_sub))
+            _log(logs, task, '[警告] 项目目录名 "%s" %s，自动调整为 "%s"' % (_sub, _reason, _new_sub))
             project_dir = _new_dir
 
             def _replace_in(obj):
@@ -379,7 +444,7 @@ def execute_project_creation(
     ordered_bindings = _topo_sort(provider_bindings)
 
     preflight_errors, preflight_warnings = _preflight_check(
-        provider_bindings, configs,
+        bindings, configs,
         project_name=project_name, project_dir=project_dir,
         dir_slug=os.path.basename(project_dir) if project_dir else '',
     )
@@ -387,13 +452,13 @@ def execute_project_creation(
     if preflight_warnings:
         for w in preflight_warnings:
             msg = w.get('message') if isinstance(w, dict) else str(w)
-            _log(logs, task, '[preflight-warn] %s' % msg)
+            _log(logs, task, '[预检警告] %s' % msg)
             errors.append(w if isinstance(w, dict) else {'provider_key': '', 'message': str(w)})
 
     if preflight_errors:
         for e in preflight_errors:
             msg = e.get('message') if isinstance(e, dict) else str(e)
-            _log(logs, task, '[preflight-fail] %s' % msg)
+            _log(logs, task, '[预检失败] %s' % msg)
             errors.append(e if isinstance(e, dict) else {'provider_key': '', 'message': str(e)})
         return {
             'success': False,
@@ -408,7 +473,7 @@ def execute_project_creation(
 
     successfully_created = []
 
-    _log(logs, task, '[precheck] 准备创建项目 "%s"，共 %d 个组件' % (project_name, len(ordered_bindings)))
+    _log(logs, task, '[预检通过] 准备创建项目 "%s"，共 %d 个组件' % (project_name, len(ordered_bindings)))
 
     total_phases = len(ordered_bindings) + 1
     phase_idx = 0
@@ -431,7 +496,7 @@ def execute_project_creation(
             else:
                 msg = f'provider 未安装或不存在: {template_pk}'
             _err(errors, template_pk, msg)
-            _log(logs, task, '[fail] %s' % msg)
+            _log(logs, task, '[失败] %s' % msg)
             _progress(task, progress=pct, stage='组件创建失败')
             break
 
@@ -439,7 +504,7 @@ def execute_project_creation(
         binding_config = configs.get(template_pk, configs.get(actual_pk, {})) or {}
 
         _progress(task, progress=pct, stage='创建 %s' % label)
-        _log(logs, task, '[create] 正在创建 %s (%s)...' % (label, actual_pk))
+        _log(logs, task, '[创建] 正在创建 %s (%s)...' % (label, actual_pk))
 
         try:
             result = invoke_provider(
@@ -449,13 +514,13 @@ def execute_project_creation(
                 config=binding_config,
             )
             if not result.success:
-                msg = '创建 %s 失败: %s' % (label, result.error_msg or 'unknown')
+                msg = '创建 %s 失败: %s' % (label, result.error_msg or '未知错误')
                 _err(errors, template_pk, msg)
-                _log(logs, task, '[fail] %s' % msg)
+                _log(logs, task, '[失败] %s' % msg)
                 _progress(task, progress=pct, stage='组件创建失败')
                 break
 
-            _log(logs, task, '[ok] %s 创建成功' % label)
+            _log(logs, task, '[成功] %s 创建成功' % label)
             successfully_created.append({
                 'template_pk': template_pk,
                 'actual_pk': actual_pk,
@@ -467,19 +532,19 @@ def execute_project_creation(
         except Exception as e:
             msg = '创建 %s 异常: %s' % (label, e)
             _err(errors, template_pk, msg)
-            _log(logs, task, '[fail] %s' % msg)
+            _log(logs, task, '[失败] %s' % msg)
             _progress(task, progress=pct, stage='组件创建异常')
             logger.exception(msg)
             break
 
     if errors:
         if successfully_created:
-            _log(logs, task, '[rollback] 开始回滚 %d 个已创建组件...' % len(successfully_created))
+            _log(logs, task, '[回滚] 开始回滚 %d 个已创建组件...' % len(successfully_created))
             for item in reversed(successfully_created):
                 pk = item['actual_pk']
                 label = item['label']
                 rollback_config = item.get('binding_config', {}) or configs.get(item['template_pk'], {})
-                _log(logs, task, '[rollback] 正在回滚 %s...' % label)
+                _log(logs, task, '[回滚] 正在回滚 %s...' % label)
                 try:
                     _rr = invoke_provider(
                         pk, 'delete',
@@ -488,21 +553,21 @@ def execute_project_creation(
                         project_dir=project_dir,
                     )
                     if _rr.success or _rr.error_code in (ProviderResult.E_NOT_FOUND, ProviderResult.E_APP_DISABLED):
-                        _log(logs, task, '[rollback] %s 已回滚' % label)
+                        _log(logs, task, '[回滚] %s 已回滚' % label)
                     else:
-                        _log(logs, task, '[rollback-warn] %s 回滚警告: %s' % (label, _rr.error_msg or _rr.error_code))
+                        _log(logs, task, '[回滚警告] %s 回滚警告: %s' % (label, _rr.error_msg or _rr.error_code))
                 except Exception as e:
                     logger.warning('回滚 %s 失败: %s', label, e)
-                    _log(logs, task, '[rollback-warn] %s 回滚失败: %s' % (label, e))
+                    _log(logs, task, '[回滚警告] %s 回滚失败: %s' % (label, e))
                     _err(errors, item['template_pk'], '%s 回滚失败: %s' % (label, e))
 
             if project_dir and os.path.isdir(project_dir):
-                _log(logs, task, '[rollback] 清理项目目录 %s...' % project_dir)
+                _log(logs, task, '[回滚] 清理项目目录 %s...' % project_dir)
                 try:
                     shutil.rmtree(project_dir)
-                    _log(logs, task, '[rollback] 项目目录已清理')
+                    _log(logs, task, '[回滚] 项目目录已清理')
                 except Exception as e:
-                    _log(logs, task, '[rollback-warn] 项目目录清理失败: %s（请手动检查）' % e)
+                    _log(logs, task, '[回滚警告] 项目目录清理失败: %s（请手动检查）' % e)
 
         _progress(task, progress=95, stage='执行失败')
         return {
@@ -516,7 +581,7 @@ def execute_project_creation(
             'action_results': [],
         }
 
-    _log(logs, task, '[phase2] 开始执行后置动作...')
+    _log(logs, task, '[后置动作] 开始执行后置动作...')
     _progress(task, progress=90, stage='后置动作')
 
     from . import action_registry
@@ -541,15 +606,15 @@ def execute_project_creation(
                 invoke_action = action_def.get('default_invoke_action')
 
             if action_def and action_def.get('requires_target') and not target_pk:
-                _log(logs, task, '[skip] %s: requires target_provider_key but none provided' % label)
+                _log(logs, task, '[跳过] %s: 缺少目标提供者' % label)
                 continue
 
             if not invoke_action:
-                _log(logs, task, '[skip] %s: no invoke_action defined' % label)
+                _log(logs, task, '[跳过] %s: 未定义调用动作' % label)
                 continue
 
             if not target_pk:
-                _log(logs, task, '[skip] %s: standalone actions not yet supported' % label)
+                _log(logs, task, '[跳过] %s: 暂不支持独立动作' % label)
                 continue
 
             actual_pk = _resolve_actual_provider_key(target_pk)
@@ -559,35 +624,24 @@ def execute_project_creation(
                 if owner_app:
                     from jiecore.app_manager import AppManager
                     if owner_app in AppManager.get_all_apps():
-                        reason = f'provider 已禁用（应用 {owner_app} 未启用）'
+                        reason = f'提供者已禁用（应用 {owner_app} 未启用）'
                     else:
-                        reason = 'provider 未安装'
+                        reason = '提供者未安装'
                 else:
-                    reason = 'provider 未安装'
-                _log(logs, task, '[warn] %s: %s %s，跳过（项目主体已建）' % (label, reason, target_pk))
+                    reason = '提供者未安装'
+                _log(logs, task, '[警告] %s: %s %s，跳过（项目主体已建）' % (label, reason, target_pk))
                 continue
 
             provider_def = get_provider(actual_pk) or {}
             lifecycle = provider_def.get('lifecycle') or {}
             action_entry = lifecycle.get(invoke_action) or {}
             if not action_entry:
-                _log(logs, task, '[skip] %s: %s 无 %s 动作' % (label, actual_pk, invoke_action))
+                _log(logs, task, '[跳过] %s: %s 无 %s 动作' % (label, actual_pk, invoke_action))
                 continue
 
             is_lang_packages = (type_id == 'lang_packages')
 
             if is_lang_packages:
-                template_pkg_specs = {}
-                for tb in bindings:
-                    if tb.get('type') == 'lang_packages' and not tb.get('provider_key'):
-                        tp = (tb.get('params') or {}).get('packages', [])
-                        if isinstance(tp, str):
-                            tp = [p.strip() for p in tp.splitlines() if p.strip()]
-                        for spec in tp:
-                            nm = _extract_pkg_name(spec)
-                            if nm:
-                                template_pkg_specs[nm] = spec
-
                 user_pkgs = None
                 ao = configs.get('_action_overrides') if isinstance(configs, dict) else None
                 if ao and isinstance(ao, dict):
@@ -601,12 +655,12 @@ def execute_project_creation(
                     final_pkgs = [p.strip() for p in final_pkgs.splitlines() if p.strip()]
 
                 if not final_pkgs:
-                    _log(logs, task, '[skip] %s: 包列表为空' % label)
+                    _log(logs, task, '[跳过] %s: 包列表为空' % label)
                     continue
 
                 params['packages'] = '\n'.join(final_pkgs)
 
-                _log(logs, task, '[action] %s → %s.%s (%d 个包)...' % (label, actual_pk, invoke_action, len(final_pkgs)))
+                _log(logs, task, '[执行] %s → %s.%s (%d 个包)...' % (label, actual_pk, invoke_action, len(final_pkgs)))
 
                 batch_result = invoke_provider(
                     actual_pk, invoke_action,
@@ -616,7 +670,7 @@ def execute_project_creation(
                 )
 
                 if batch_result.success:
-                    _log(logs, task, '[ok] %s 完成' % label)
+                    _log(logs, task, '[成功] %s 完成' % label)
                     action_results.append({
                         'type_id': type_id,
                         'template_pk': target_pk,
@@ -629,93 +683,17 @@ def execute_project_creation(
                     })
                     continue
 
-                _log(logs, task, '[batch-partial] 批量部分失败: %s' % (batch_result.error_msg or '未知错误'))
-                logger.warning('lang_packages batch partial: %s', batch_result.error_msg, exc_info=True)
-
-                batch_data = batch_result.data if isinstance(batch_result.data, dict) else {}
-                batch_installed = batch_data.get('installed_packages', []) or []
-                batch_failed = batch_data.get('failed_packages', []) or []
-
-                if not batch_failed:
-                    failed_specs = []
-                    for m in re.finditer(r'[:，,]\s*([^,，(]+?)\(', batch_result.error_msg or ''):
-                        spec = m.group(1).strip()
-                        if spec:
-                            failed_specs.append(spec)
-                    specs_to_handle = failed_specs
-                    batch_installed = [p for p in final_pkgs if p not in failed_specs]
-                else:
-                    specs_to_handle = [f.get('pkg', '') for f in batch_failed if f.get('pkg')]
-
-                ok_pkgs = list(batch_installed)
-                skipped_pkgs = []
-                fallback_used = []
-
-                if not specs_to_handle:
-                    _log(logs, task, '[done] %s: 成功 %d 个，跳过 0 个' % (label, len(ok_pkgs)))
-                else:
-                    _log(logs, task, '[retry] 批量成功 %d 个，失败 %d 个，开始逐个处理失败的...' % (len(ok_pkgs), len(specs_to_handle)))
-
-                    for spec in specs_to_handle:
-                        if not spec:
-                            continue
-                        nm = _extract_pkg_name(spec)
-                        if not nm:
-                            skipped_pkgs.append(spec)
-                            _log(logs, task, '  ⚠ 包名无法解析: %s' % spec)
-                            continue
-
-                        is_template_pkg = nm in template_pkg_specs
-                        user_modified_template = is_template_pkg and template_pkg_specs[nm] != spec
-
-                        if user_modified_template:
-                            retry_spec = template_pkg_specs[nm]
-                            retry_params = dict(params)
-                            retry_params['packages'] = retry_spec
-                            retry_rr = invoke_provider(
-                                actual_pk, invoke_action,
-                                project_name=project_name,
-                                project_dir=project_dir,
-                                config=retry_params,
-                            )
-                            if retry_rr.success:
-                                ok_pkgs.append(retry_spec)
-                                fallback_used.append({'requested': spec, 'fallback': retry_spec})
-                                _log(logs, task, '  ⚠ 模板包 %s 未能按 %s 安装，已回退到模板版本 %s' % (nm, spec, retry_spec))
-                            else:
-                                skipped_pkgs.append(spec)
-                                _log(logs, task, '  ⚠ 模板包 %s 回退 %s 也失败: %s' % (nm, retry_spec, retry_rr.error_msg or '未知错误'))
-                        else:
-                            single_params = dict(params)
-                            single_params['packages'] = spec
-                            single_rr = invoke_provider(
-                                actual_pk, invoke_action,
-                                project_name=project_name,
-                                project_dir=project_dir,
-                                config=single_params,
-                            )
-                            if single_rr.success:
-                                ok_pkgs.append(spec)
-                                _log(logs, task, '  ✓ 包 %s 单独安装成功' % spec)
-                            else:
-                                skipped_pkgs.append(spec)
-                                _log(logs, task, '  ⚠ 包 %s 安装失败: %s' % (spec, single_rr.error_msg or '未知错误'))
-
-                    _log(logs, task, '[done] %s: 成功 %d 个，跳过 %d 个' % (label, len(ok_pkgs), len(skipped_pkgs)))
-
+                _log(logs, task, '[失败] %s 安装失败: %s' % (label, batch_result.error_msg or '未知错误'))
                 action_results.append({
                     'type_id': type_id,
                     'template_pk': target_pk,
                     'actual_pk': actual_pk,
                     'label': label,
                     'binding': action_binding,
-                    'provider_result': {},
-                    '_pkg_status': {
-                        'installed_ok': ok_pkgs,
-                        'skipped_packages': skipped_pkgs,
-                        'fallback_used': fallback_used,
-                    },
+                    'provider_result': batch_result.data if isinstance(batch_result.data, dict) else {},
+                    '_pkg_status': {'installed_ok': [], 'skipped_packages': final_pkgs, 'fallback_used': []},
                     '_executed_config': dict(params),
+                    '_failed': True,
                 })
                 continue
 
@@ -723,7 +701,7 @@ def execute_project_creation(
             for _k, _v in list(params.items()):
                 if isinstance(_v, str):
                     params[_k] = _v.replace('{PROJECT_NAME}', project_name).replace('{PROJECT_DIR}', project_dir).replace('{PROJECT_SUB_DIR}', os.path.basename(project_dir)).replace('{PROJECT_PARENT_DIR}', os.path.dirname(project_dir))
-            _log(logs, task, '[action] %s → %s.%s ...' % (label, actual_pk, invoke_action))
+            _log(logs, task, '[执行] %s → %s.%s ...' % (label, actual_pk, invoke_action))
 
             try:
                 result = invoke_provider(
@@ -733,10 +711,10 @@ def execute_project_creation(
                     config=params,
                 )
                 if not result.success:
-                    _log(logs, task, '[warn] %s 失败: %s（项目主体已建，继续）' % (label, result.error_msg or 'unknown'))
+                    _log(logs, task, '[警告] %s 失败: %s（项目主体已建，继续）' % (label, result.error_msg or '未知错误'))
                     continue
 
-                _log(logs, task, '[ok] %s 完成' % label)
+                _log(logs, task, '[成功] %s 完成' % label)
                 action_results.append({
                     'type_id': type_id,
                     'template_pk': target_pk,
@@ -748,7 +726,7 @@ def execute_project_creation(
                 })
             except Exception as e:
                 logger.warning('%s 异常: %s', label, e)
-                _log(logs, task, '[warn] %s 异常: %s（项目主体已建，继续）' % (label, e))
+                _log(logs, task, '[警告] %s 异常: %s（项目主体已建，继续）' % (label, e))
 
     binding_records = []
     for item in successfully_created:
@@ -821,7 +799,7 @@ def execute_project_creation(
         logger.warning('快照写入失败: %s', _e)
 
     _progress(task, progress=100, stage='完成')
-    _log(logs, task, '[done] 项目 "%s" 创建成功 (id=%s)' % (project_name, saved.get('id')))
+    _log(logs, task, '[完成] 项目 "%s" 创建成功 (id=%s)' % (project_name, saved.get('id')))
 
     return {
         'success': True,
@@ -877,7 +855,7 @@ def execute_project_deletion(project_id: str, remove_dir: bool = False) -> dict:
                 errors.append('项目目录: %s' % e)
 
     storage.remove_project(project_id)
-    logs.append('[done] 项目 "%s" 已从管理中移除' % project_name)
+    logs.append('[完成] 项目 "%s" 已从管理中移除' % project_name)
 
     return {
         'success': True,
@@ -928,7 +906,7 @@ def execute_project_deletion(project_id: str, remove_dir: bool = False) -> dict:
                 errors.append('项目目录: %s' % e)
 
     storage.remove_project(project_id)
-    logs.append('[done] 项目 "%s" 已从管理中移除' % project_name)
+    logs.append('[完成] 项目 "%s" 已从管理中移除' % project_name)
 
     return {
         'success': True,

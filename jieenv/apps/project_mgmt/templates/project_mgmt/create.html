@@ -287,6 +287,17 @@
             $('input[data-default-from="dir_slug"]').each(function() {
                 $(this).val(state.dir_slug).trigger('input change');
             });
+            $('#dir_slug').val(state.dir_slug);
+            $('#bindings-area .dir-sub-input[data-dir-sub-template]').each(function() {
+                var $sub = $(this);
+                if ($sub.data('manually-edited')) return;
+                var tmpl = $sub.data('dir-sub-template') || '';
+                if (!tmpl) return;
+                var newSub = tmpl.replace('{dir_slug}', state.dir_slug);
+                $sub.val(newSub);
+                var $box = $sub.closest('.dir-with-base');
+                if ($box.length) recomputeDirFull($box);
+            });
         }
         return restored;
     }
@@ -666,6 +677,7 @@
                 recomputeDirFull($box);
             });
             $box.on('input', '.dir-sub-input', function() {
+                $(this).data('manually-edited', true);
                 recomputeDirFull($box);
             });
             $box.on('click', '.dir-pick-btn', function() {
@@ -860,6 +872,16 @@
                 $(this).val(slug).trigger('input change');
             }
         });
+        $('#bindings-area .dir-sub-input[data-dir-sub-template]').each(function() {
+            var $sub = $(this);
+            if ($sub.data('manually-edited')) return;
+            var tmpl = $sub.data('dir-sub-template') || '';
+            if (!tmpl) return;
+            var newSub = slug ? tmpl.replace('{dir_slug}', slug) : tmpl.replace('_{dir_slug}', '');
+            $sub.val(newSub);
+            var $box = $sub.closest('.dir-with-base');
+            if ($box.length) recomputeDirFull($box);
+        });
     });
 
     $('#dir_slug').on('blur', function() {
@@ -873,10 +895,21 @@
 
     $('#btn-regen-slug').on('click', function() {
         $('#dir_slug').data('manually-edited', false);
-        $('#dir_slug').val(slugify($('#project_name').val()));
+        var newSlug = slugify($('#project_name').val());
+        $('#dir_slug').val(newSlug);
         validateSlug();
         updateProjectDir();
         scheduleDirCheck();
+        $('#bindings-area .dir-sub-input[data-dir-sub-template]').each(function() {
+            var $sub = $(this);
+            if ($sub.data('manually-edited')) return;
+            var tmpl = $sub.data('dir-sub-template') || '';
+            if (!tmpl) return;
+            var newSub = newSlug ? tmpl.replace('{dir_slug}', newSlug) : tmpl.replace('_{dir_slug}', '');
+            $sub.val(newSub);
+            var $box = $sub.closest('.dir-with-base');
+            if ($box.length) recomputeDirFull($box);
+        });
     });
 
     $('#btn-pick-dir').on('click', function() {
