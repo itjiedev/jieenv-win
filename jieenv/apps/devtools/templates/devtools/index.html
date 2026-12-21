@@ -136,7 +136,7 @@ layui.use(['layer', 'jquery'], function () {
 
                 {% if tool.install_url %}
                 <a href="{{ tool.install_url }}" class="btn btn-success btn-sm">
-                    {% if tool.installed %}下载{% else %}安装{% endif %}
+                    {% if tool.installed %}可用版本{% else %}安装{% endif %}
                 </a>
                 {% endif %}
 

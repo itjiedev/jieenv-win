@@ -324,7 +324,7 @@ def pycharm_detect_installed():
     return pycharm
 
 
-def get_pycharm_options(refresh=False):
+def get_pycharm_options(refresh=True):
     cache = _pycharm_store.read()
     if refresh or not cache:
         pycharm_detect_installed()

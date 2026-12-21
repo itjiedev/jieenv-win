@@ -60,9 +60,9 @@ layui.use(['layer', 'jquery', 'util'], function () {
 
     util.on('lay-on', {
         install: function () {
-            var installDir = $('#opt-install-dir').val().trim();
+            var installDir = {% if is_upgrade %}'{{ default_install_dir|escapejs }}'{% else %}$('#opt-install-dir').val().trim(){% endif %};
             if (!installDir) {
-                layer.msg('请填写安装目录', {icon: 2, time: 3000});
+                layer.msg('{% if is_upgrade %}原安装目录为空，请重新探测{% else %}请填写安装目录{% endif %}', {icon: 2, time: 3000});
                 return;
             }
             var installerType = 'exe';
@@ -127,7 +127,7 @@ layui.use(['layer', 'jquery', 'util'], function () {
             <div class="col-md-1">
                 <img src="{% static 'devtools/tools-img/dbeaver-beaver.png' %}" style="width: 54px; height: 54px"/>
             </div>
-            <div class="col-md-11 layui-font-18 text-bold">安装 DBeaver Community</div>
+            <div class="col-md-11 layui-font-18 text-bold">{% if is_upgrade %}升级 DBeaver Community{% else %}安装 DBeaver Community{% endif %}</div>
         </div>
     </div>
 
@@ -142,8 +142,13 @@ layui.use(['layer', 'jquery', 'util'], function () {
 
             {% if dbeaver %}
             <div class="alert alert-warning">
+                {% if is_upgrade %}
+                检测到本机已安装 <b>{{ dbeaver.DisplayName }}</b> v{{ dbeaver.DisplayVersion|default:dbeaver.version }}（{{ dbeaver.InstallLocation }}）。
+                本次操作将在原目录覆盖升级，DBeaver 安装器自动支持原地升级。
+                {% else %}
                 检测到本机已安装 <b>{{ dbeaver.DisplayName }}</b>（{{ dbeaver.InstallLocation }}）。
                 继续安装可能会覆盖或共存，请谨慎操作。
+                {% endif %}
             </div>
             {% endif %}
 
@@ -167,6 +172,7 @@ layui.use(['layer', 'jquery', 'util'], function () {
                 </div>
             </div>
 
+            {% if not is_upgrade %}
             <div class="form-group row">
                 <label class="col-sm-3 col-form-label">安装目录</label>
                 <div class="col-sm-9">
@@ -183,6 +189,7 @@ layui.use(['layer', 'jquery', 'util'], function () {
                     <small class="form-text text-muted">安装包将静默安装到此目录（Windows x64）</small>
                 </div>
             </div>
+            {% endif %}
 <div class="alert alert-info py-2 small mb-0" role="alert">
     <i class="fa fa-info-circle"></i>
     JieEnv 仅在本机自动从官方源下载并静默安装原版软件，不提供任何许可证或激活服务。安装即表示您已知晓并同意该软件的官方许可条款，具体授权规则以官方说明为准。
@@ -190,7 +197,8 @@ layui.use(['layer', 'jquery', 'util'], function () {
         </div>
         <div class="card-footer">
             <button type="button" class="btn btn-success" lay-on="install">
-                <i class="fa fa-download"></i> 安装
+                <i class="fa fa-{% if is_upgrade %}arrow-up{% else %}download{% endif %}"></i>
+                {% if is_upgrade %}升级安装{% else %}安装{% endif %}
             </button>
             <a href="{% url 'devtools:index' %}" class="btn btn-secondary float-right">取消</a>
         </div>

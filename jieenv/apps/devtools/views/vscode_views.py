@@ -1,8 +1,32 @@
 import os
+import re
 import time
 import logging
 import pathlib
 import subprocess
+
+
+def _needs_upgrade(current_version, latest_version):
+    def _normalize(v):
+        if not v:
+            return ()
+        s = str(v).strip().lstrip('vV')
+        parts = []
+        for p in s.split('.'):
+            m = re.match(r'(\d+)', p)
+            if m:
+                parts.append(int(m.group(1)))
+        return tuple(parts)
+    c = _normalize(current_version)
+    l = _normalize(latest_version)
+    if not l:
+        return False
+    if not c:
+        return True
+    n = max(len(c), len(l))
+    c = c + (0,) * (n - len(c))
+    l = l + (0,) * (n - len(l))
+    return c < l
 
 from django.urls import reverse
 from django.http import JsonResponse
@@ -84,24 +108,25 @@ class VscodeVersionsView(DevtoolsMixin, TemplateView):
         context['product_version'] = first_info.get('productVersion', '')
         context['fetched_at'] = first_info.get('fetched_at', '')
         context['current_vscode'] = get_vscode_options() or {}
+        cur_ver = context['current_vscode'].get('DisplayVersion', '') or context['current_vscode'].get('version', '')
+        context['current_version'] = cur_ver
+        latest_ver = context['product_version']
+        context['vscode_needs_upgrade'] = _needs_upgrade(cur_ver, latest_ver) if cur_ver and latest_ver else False
         return context
 
 
 class VscodeInstallView(DevtoolsMixin, TemplateView):
     template_name = 'devtools/vscode/install.html'
 
-    def get(self, request, *args, **kwargs):
-        if get_vscode_options():
-            return redirect('devtools:vscode_detail')
-        return super().get(request, *args, **kwargs)
-
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['page_title'] = '安装 VSCode'
+        vscode_info = get_vscode_options()
+        is_upgrade = bool(vscode_info)
+        context['page_title'] = '升级 VSCode' if is_upgrade else '安装 VSCode'
         context['breadcrumb'] = [
             {'title': '开发工具', 'href': reverse('devtools:index'), 'active': False},
             {'title': 'VSCode 版本列表', 'href': reverse('devtools:vscode_versions'), 'active': False},
-            {'title': '安装 VSCode', 'href': None, 'active': True},
+            {'title': ('升级 VSCode' if is_upgrade else '安装 VSCode'), 'href': None, 'active': True},
         ]
         selected_type = self.request.GET.get('installer_type', 'user')
         try:
@@ -112,9 +137,16 @@ class VscodeInstallView(DevtoolsMixin, TemplateView):
         has_data = context['latest'] and any(context['latest'].values())
         context['need_fetch'] = not has_data
         context['installer_labels'] = VSCODE_INSTALLER_LABELS
-        context['selected_installer_type'] = selected_type if selected_type in ('user', 'system') else 'user'
-        context['default_install_dir'] = vscode_default_install_dir(context['selected_installer_type'])
-        context['vscode'] = get_vscode_options()
+        if is_upgrade:
+            context['selected_installer_type'] = vscode_info.get('installType', 'user')
+        else:
+            context['selected_installer_type'] = selected_type if selected_type in ('user', 'system') else 'user'
+        if is_upgrade and vscode_info.get('InstallLocation'):
+            context['default_install_dir'] = vscode_info['InstallLocation'].rstrip('\\/')
+        else:
+            context['default_install_dir'] = vscode_default_install_dir(context['selected_installer_type'])
+        context['vscode'] = vscode_info
+        context['is_upgrade'] = is_upgrade
         return context
 
 
@@ -150,9 +182,6 @@ class VscodeUninstallView(DevtoolsMixin, TemplateView):
 
 @require_POST
 def api_vscode_install(request):
-    if get_vscode_options():
-        return JsonResponse({'success': False,
-                             'message': 'VSCode 已安装，不支持重装；如需重装请先卸载后再安装'})
     installer_type = (request.POST.get('installer_type') or 'user').strip()
     install_dir = (request.POST.get('install_dir') or '').strip()
     if installer_type not in ('user', 'system'):

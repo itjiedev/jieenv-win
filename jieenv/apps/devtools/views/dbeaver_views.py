@@ -1,10 +1,34 @@
 import os
+import re
 import json
 import time
 import logging
 import pathlib
 import shutil
 import subprocess
+
+
+def _needs_upgrade(current_version, latest_version):
+    def _normalize(v):
+        if not v:
+            return ()
+        s = str(v).strip().lstrip('vV')
+        parts = []
+        for p in s.split('.'):
+            m = re.match(r'(\d+)', p)
+            if m:
+                parts.append(int(m.group(1)))
+        return tuple(parts)
+    c = _normalize(current_version)
+    l = _normalize(latest_version)
+    if not l:
+        return False
+    if not c:
+        return True
+    n = max(len(c), len(l))
+    c = c + (0,) * (n - len(c))
+    l = l + (0,) * (n - len(l))
+    return c < l
 
 from django.urls import reverse
 from django.http import JsonResponse
@@ -83,6 +107,10 @@ class DbeaverVersionsView(DevtoolsMixin, TemplateView):
         context['product_version'] = latest_all.get('productVersion', '')
         context['fetched_at'] = latest_all.get('fetched_at', '')
         context['current_dbeaver'] = get_dbeaver_options() or {}
+        cur_ver = context['current_dbeaver'].get('DisplayVersion', '') or context['current_dbeaver'].get('version', '')
+        context['current_version'] = cur_ver
+        latest_ver = context['product_version']
+        context['dbeaver_needs_upgrade'] = _needs_upgrade(cur_ver, latest_ver) if cur_ver and latest_ver else False
         context['latest_json'] = json.dumps(latest_all, ensure_ascii=False)
         return context
 
@@ -90,18 +118,15 @@ class DbeaverVersionsView(DevtoolsMixin, TemplateView):
 class DbeaverInstallView(DevtoolsMixin, TemplateView):
     template_name = 'devtools/dbeaver/install.html'
 
-    def get(self, request, *args, **kwargs):
-        if get_dbeaver_options():
-            return redirect('devtools:dbeaver_detail')
-        return super().get(request, *args, **kwargs)
-
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['page_title'] = '安装 DBeaver'
+        dbeaver_info = get_dbeaver_options()
+        is_upgrade = bool(dbeaver_info)
+        context['page_title'] = '升级 DBeaver' if is_upgrade else '安装 DBeaver'
         context['breadcrumb'] = [
             {'title': '开发工具', 'href': reverse('devtools:index'), 'active': False},
             {'title': 'DBeaver 版本列表', 'href': reverse('devtools:dbeaver_versions'), 'active': False},
-            {'title': '安装 DBeaver', 'href': None, 'active': True},
+            {'title': ('升级 DBeaver' if is_upgrade else '安装 DBeaver'), 'href': None, 'active': True},
         ]
         selected_type = self.request.GET.get('installer_type', 'exe')
         try:
@@ -112,8 +137,12 @@ class DbeaverInstallView(DevtoolsMixin, TemplateView):
             context['latest_error'] = str(e)
         context['installer_labels'] = DBEAVER_INSTALLER_LABELS
         context['selected_installer_type'] = 'exe'
-        context['default_install_dir'] = default_install_dir(context['selected_installer_type'])
-        context['dbeaver'] = get_dbeaver_options()
+        if is_upgrade and dbeaver_info.get('InstallLocation'):
+            context['default_install_dir'] = dbeaver_info['InstallLocation'].rstrip('\\/')
+        else:
+            context['default_install_dir'] = default_install_dir(context['selected_installer_type'])
+        context['dbeaver'] = dbeaver_info
+        context['is_upgrade'] = is_upgrade
         return context
 
 
@@ -147,9 +176,6 @@ class DbeaverUninstallView(DevtoolsMixin, TemplateView):
 
 @require_POST
 def api_dbeaver_install(request):
-    if get_dbeaver_options():
-        return JsonResponse({'success': False,
-                             'message': 'DBeaver 已安装，不支持重装；如需重装请先卸载后再安装'})
     installer_type = 'exe'
     install_dir = (request.POST.get('install_dir') or '').strip()
     mirror_key = (request.POST.get('mirror_key') or '').strip()
@@ -187,6 +213,9 @@ def api_dbeaver_install(request):
     version = info.get('productVersion', '')
     selected_label = ordered[0].get('label', '')
 
+    existing = get_dbeaver_options() or {}
+    for_all_users = existing.get('for_all_users', True)
+
     task = tasks.create_task('install_dbeaver',
                              meta={'installer_type': installer_type,
                                    'install_dir': install_dir, 'version': version,
@@ -196,12 +225,13 @@ def api_dbeaver_install(request):
     if selected_label:
         tasks.append_log(task, f'首选镜像: {selected_label}')
     tasks.run_in_thread(task, _run_install_dbeaver, installer_type, download_urls,
-                        install_dir, filename, version)
+                        install_dir, filename, version, for_all_users)
     return JsonResponse({'success': True, 'task_id': task['task_id']})
 
 
 def _run_install_dbeaver(task: dict, installer_type: str, download_urls: list[str],
-                         install_dir: str, filename: str, version: str):
+                         install_dir: str, filename: str, version: str,
+                         for_all_users: bool = True):
     def on_step(message):
         tasks.append_log(task, message)
         tasks.set_progress(task, stage=message)
@@ -217,7 +247,8 @@ def _run_install_dbeaver(task: dict, installer_type: str, download_urls: list[st
 
     if installer_type == 'exe':
         try:
-            code = run_silent_install_exe(pkg_path, install_dir, on_progress=on_step)
+            code = run_silent_install_exe(pkg_path, install_dir, on_progress=on_step,
+                                          for_all_users=for_all_users)
         except PermissionError as e:
             task['result'] = {'success': False, 'message': str(e)}
             raise

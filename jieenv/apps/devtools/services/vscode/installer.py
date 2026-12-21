@@ -319,7 +319,7 @@ def vscode_detect_installed():
     return vscode
 
 
-def get_vscode_options(refresh: bool = False):
+def get_vscode_options(refresh: bool = True):
     cache = _vscode_store.read()
     if refresh or not cache:
         vscode_detect_installed()

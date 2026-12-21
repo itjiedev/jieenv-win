@@ -68,7 +68,7 @@ layui.use(function () {
       var contentHtml = '<div style="padding: 25px 20px; text-align: center;">';
       contentHtml += '<p style="margin-bottom: 15px; color: #666;">文件名：<code>' + filename + '</code></p>';
       if (download_url) {
-        contentHtml += '<a href="' + download_url + '" target="_blank" class="layui-btn layui-btn-normal" style="min-width: 140px;">下载文件</a>';
+        contentHtml += '<a href="' + download_url + '" target="_blank" class="layui-btn layui-btn-normal" style="min-width: 140px;">下载</a>';
       } else {
         contentHtml += '<p style="color: #999;">暂无下载链接</p>';
       }
@@ -95,11 +95,24 @@ layui.use(function () {
 <div class="card-header">
     <div class="card-title">
         <a href="https://code.visualstudio.com/Download" target="_blank" class="btn btn-outline-info btn-sm">
-            <i class="fas fa-globe"></i> VSCode 下载官网
+            <i class="fas fa-globe"></i> VSCode 官网
         </a>
     </div>
     <div class="card-tools">
-        {% if product_version %}
+        {% if current_version %}
+        <span class="mr-2">
+            已安装 <span class="text-bold">v{{ current_version }}</span>
+            {% if vscode_needs_upgrade %}
+            <i class="fa fa-arrow-right text-muted mx-1"></i>
+            最新 <span class="text-orange text-bold">v{{ product_version }}</span>
+            <span class="badge badge-warning ml-1">可升级</span>
+            {% elif current_version == product_version %}
+            <span class="badge badge-success ml-1">已是最新版</span>
+            {% else %}
+            <span class="text-muted">最新 v{{ product_version }}</span>
+            {% endif %}
+        </span>
+        {% elif product_version %}
         <span class="text-info text-bold mr-3">最新版：v{{ product_version }}</span>
         {% endif %}
         <span class="text-muted text-sm">本地缓存{% if fetched_at %} · 抓取于 {{ fetched_at }}{% endif %}</span>
@@ -120,7 +133,7 @@ layui.use(function () {
                 <h5 class="m-0">
                     <span class="text-info text-bold">{{ info.installer_label }}</span>
                     {% if current_vscode and current_vscode.installType == installer_type %}
-                    <span class="badge badge-success ml-2">当前已安装</span>
+                    <span class="badge badge-success ml-2">当前已安装 v{{ current_version }}</span>
                     {% endif %}
                 </h5>
             </div>
@@ -141,7 +154,14 @@ layui.use(function () {
                         lay-on="btn-download"
                         download_url="{{ info.url }}"
                         filename="{{ info.filename }}">下载</button>
-                {% if not current_vscode %}
+                {% if current_vscode %}
+                {% if current_vscode.installType == installer_type and vscode_needs_upgrade %}
+                <a href="{% url 'devtools:vscode_install' %}?installer_type={{ installer_type }}"
+                   class="btn btn-warning btn-sm ml-1">
+                    <i class="fa fa-arrow-up"></i> 升级安装
+                </a>
+                {% endif %}
+                {% else %}
                 <a href="{% url 'devtools:vscode_install' %}?installer_type={{ installer_type }}"
                    class="btn btn-primary btn-sm ml-1">安装</a>
                 {% endif %}

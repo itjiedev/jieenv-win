@@ -159,7 +159,7 @@ def get_git_latest(refresh=False, allow_fetch=True):
     return _git_latest_uncached()
 
 
-def get_git_options(refresh=False):
+def get_git_options(refresh=True):
     if refresh:
         return git_detect_installed()
     return _load_json(GIT_INSTALLED_FILE)

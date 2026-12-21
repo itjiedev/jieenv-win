@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import shutil
 import logging
@@ -230,10 +231,11 @@ def build_install_params_exe(install_dir: str, for_all_users: bool = True) -> st
     return f'/S {user_flag} /D={install_dir}'
 
 
-def run_silent_install_exe(exe_path: pathlib.Path, install_dir: str, on_progress=None) -> int:
+def run_silent_install_exe(exe_path: pathlib.Path, install_dir: str, on_progress=None,
+                           for_all_users: bool = True) -> int:
     install_dir = str(install_dir).rstrip('\\/')
     pathlib.Path(install_dir).mkdir(parents=True, exist_ok=True)
-    params = build_install_params_exe(install_dir, for_all_users=True)
+    params = build_install_params_exe(install_dir, for_all_users=for_all_users)
     if on_progress:
         on_progress(f'正在以管理员权限静默安装到: {install_dir}')
         on_progress('若弹出 UAC 对话框，请点击"是"授权。')
@@ -315,7 +317,7 @@ def dbeaver_detect_installed():
         (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
     ]
 
-    dbeaver = None
+    candidates = []
 
     for root, base_path in reg_key_list:
         try:
@@ -332,21 +334,25 @@ def dbeaver_detect_installed():
                         full_path = base_path + "\\" + subkey_name
                         with winreg.OpenKey(root, full_path) as subkey:
                             display_name = get_value(subkey, "DisplayName")
-                            if "DBeaver" not in display_name:
-                                continue
                             install_location = get_value(subkey, "InstallLocation")
-                            dbeaver = {
+                            _uninstall_str = get_value(subkey, "UninstallString")
+                            _for_all = '/currentuser' not in (_uninstall_str or '').lower()
+                            _dn_clean = re.sub(r'\s+[\d(].*$', '', display_name).strip() if display_name else ''
+                            _dv = get_value(subkey, "DisplayVersion")
+                            if not display_name and not install_location:
+                                continue
+                            candidates.append({
                                 'installType': 'exe',
                                 'installTypeLabel': INSTALLER_LABELS['exe'],
                                 'supportsUpdate': True,
-                                'version': get_value(subkey, "DisplayVersion"),
-                                'DisplayName': display_name,
-                                'DisplayVersion': get_value(subkey, "DisplayVersion"),
+                                'for_all_users': _for_all,
+                                'version': _dv,
+                                'DisplayName': _dn_clean,
+                                'DisplayVersion': _dv,
                                 'InstallLocation': install_location,
-                                'UninstallString': get_value(subkey, "UninstallString"),
+                                'UninstallString': _uninstall_str,
                                 'QuietUninstallString': get_value(subkey, "QuietUninstallString"),
-                            }
-                            break
+                            })
                     except OSError as e:
                         logger.warning("打开 DBeaver 子键失败: %s", e)
                         continue
@@ -354,8 +360,20 @@ def dbeaver_detect_installed():
             logger.warning("打开注册表路径失败: %s", e)
             continue
 
-        if dbeaver:
-            break
+    dbeaver = None
+    if candidates:
+        dbeaver = candidates[0]
+        for c in candidates[1:]:
+            if not dbeaver.get('InstallLocation') and c.get('InstallLocation'):
+                dbeaver['InstallLocation'] = c['InstallLocation']
+            if not dbeaver.get('DisplayName') and c.get('DisplayName'):
+                dbeaver['DisplayName'] = c['DisplayName']
+            if not dbeaver.get('DisplayVersion') and c.get('DisplayVersion'):
+                dbeaver['DisplayVersion'] = c['DisplayVersion']
+                dbeaver['version'] = c['DisplayVersion']
+            if not dbeaver.get('UninstallString') and c.get('UninstallString'):
+                dbeaver['UninstallString'] = c['UninstallString']
+                dbeaver['for_all_users'] = c['for_all_users']
 
     if dbeaver:
         logger.info("找到 DBeaver 安装信息: %s", dbeaver.get("DisplayName", dbeaver.get("InstallLocation")))
@@ -367,7 +385,7 @@ def dbeaver_detect_installed():
     return dbeaver
 
 
-def get_dbeaver_options(refresh: bool = False):
+def get_dbeaver_options(refresh: bool = True):
     cache = _dbeaver_store.read()
     if refresh or not cache:
         dbeaver_detect_installed()

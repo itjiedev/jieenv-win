@@ -42,15 +42,17 @@ layui.use(['layer', 'jquery', 'util'], function () {
 
     util.on('lay-on', {
         install: function () {
-            var installDir = $('#opt-install-dir').val().trim();
+            var installDir = {% if is_upgrade %}'{{ default_install_dir|escapejs }}'{% else %}$('#opt-install-dir').val().trim(){% endif %};
             if (!installDir) {
-                layer.msg('请填写安装目录', {icon: 2, time: 3000});
+                layer.msg('{% if is_upgrade %}原安装目录为空，请重新探测{% else %}请填写安装目录{% endif %}', {icon: 2, time: 3000});
                 return;
             }
-            var $checked = $('input[name="vscode_installer"]:checked');
-            var installerType = $checked.val() || 'user';
-            var installerName = $checked.attr('data-label') || installerType;
-            var productVersion = $checked.attr('data-version') || '最新版';
+            var $radio = $('input[name="vscode_installer"]');
+            var installerType = $radio.filter(':checked').val() || $radio.val() || 'user';
+            var installerName = $radio.filter(':checked').attr('data-label') ||
+                $radio.attr('data-label') || installerType;
+            var productVersion = $radio.filter(':checked').attr('data-version') ||
+                $radio.attr('data-version') || '{% if latest.user %}{{ latest.user.productVersion }}{% elif latest.system %}{{ latest.system.productVersion }}{% else %}最新版{% endif %}';
 
             layer.confirm(
                 '即将下载并静默安装 <b>Visual Studio Code ' + productVersion + '</b>' +
@@ -104,7 +106,7 @@ layui.use(['layer', 'jquery', 'util'], function () {
             <div class="col-md-1">
                 <img src="{% static 'devtools/tools-img/vscode.svg' %}" style="width: 54px; height: 54px"/>
             </div>
-            <div class="col-md-11 layui-font-18 text-bold">安装 Visual Studio Code</div>
+            <div class="col-md-11 layui-font-18 text-bold">{% if is_upgrade %}升级 Visual Studio Code{% else %}安装 Visual Studio Code{% endif %}</div>
         </div>
     </div>
 
@@ -119,14 +121,24 @@ layui.use(['layer', 'jquery', 'util'], function () {
 
             {% if vscode %}
             <div class="alert alert-warning">
+                {% if is_upgrade %}
+                检测到本机已安装 <b>{{ vscode.DisplayName }}</b> v{{ vscode.DisplayVersion|default:vscode.version }}（{{ vscode.InstallLocation }}）。
+                本次操作将在原目录覆盖升级，安装器会自动处理文件替换。
+                {% else %}
                 检测到本机已安装 <b>{{ vscode.DisplayName }}</b>（{{ vscode.InstallLocation }}）。
                 继续安装可能会覆盖或共存，请谨慎操作。
+                {% endif %}
             </div>
             {% endif %}
 
             <div class="form-group row">
                 <label class="col-sm-3 col-form-label">版本</label>
                 <div class="col-sm-9 text-bold">{% if latest.system %}{{ latest.system.productVersion }}{% endif %}</div>
+                {% if is_upgrade %}
+                <input type="hidden" name="vscode_installer" value="{{ selected_installer_type }}"
+                       data-label="{% if selected_installer_type == 'system' %}{{ installer_labels.system }}{% else %}{{ installer_labels.user }}{% endif %}"
+                       data-version="{% if latest.system %}{{ latest.system.productVersion }}{% endif %}">
+                {% else %}
                 <label class="col-sm-3 col-form-label">安装类型</label>
                 <div class="col-sm-9">
                     <div class="custom-control custom-radio">
@@ -150,8 +162,10 @@ layui.use(['layer', 'jquery', 'util'], function () {
                         <div class="text-muted small">全机器所有用户可用，安装时需管理员权限（UAC）。</div>
                     </div>
                 </div>
+                {% endif %}
             </div>
 
+            {% if not is_upgrade %}
             <div class="form-group row">
                 <label class="col-sm-3 col-form-label">安装目录</label>
                 <div class="col-sm-9">
@@ -167,6 +181,7 @@ layui.use(['layer', 'jquery', 'util'], function () {
                     <small class="form-text text-muted">VSCode 将静默安装到此目录（仅支持 Windows x64）</small>
                 </div>
             </div>
+            {% endif %}
 <div class="alert alert-info py-2 small mb-0" role="alert">
     <i class="fa fa-info-circle"></i>
     JieEnv仅在本机自动从官方源下载并静默安装原版软件，不提供任何许可证或激活服务。安装即表示您已知晓并同意该软件的官方许可条款，具体授权规则以官方说明为准。
@@ -174,7 +189,8 @@ layui.use(['layer', 'jquery', 'util'], function () {
         </div>
         <div class="card-footer">
             <button type="button" class="btn btn-success" lay-on="install">
-                <i class="fa fa-download"></i> 安装
+                <i class="fa fa-{% if is_upgrade %}arrow-up{% else %}download{% endif %}"></i>
+                {% if is_upgrade %}升级安装{% else %}安装{% endif %}
             </button>
             <a href="{% url 'devtools:index' %}" class="btn btn-secondary float-right">取消</a>
         </div>

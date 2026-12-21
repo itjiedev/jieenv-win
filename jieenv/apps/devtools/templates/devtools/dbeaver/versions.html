@@ -117,7 +117,20 @@ layui.use(function () {
         </a>
     </div>
     <div class="card-tools">
-        {% if product_version %}
+        {% if current_version %}
+        <span class="mr-2">
+            已安装 <span class="text-bold">v{{ current_version }}</span>
+            {% if dbeaver_needs_upgrade %}
+            <i class="fa fa-arrow-right text-muted mx-1"></i>
+            最新 <span class="text-orange text-bold">v{{ product_version }}</span>
+            <span class="badge badge-warning ml-1">可升级</span>
+            {% elif current_version == product_version %}
+            <span class="badge badge-success ml-1">已是最新版</span>
+            {% else %}
+            <span class="text-muted">最新 v{{ product_version }}</span>
+            {% endif %}
+        </span>
+        {% elif product_version %}
         <span class="text-info text-bold mr-3">最新版：v{{ product_version }}</span>
         {% endif %}
         <span class="text-muted text-sm">本地缓存{% if fetched_at %} · 抓取于 {{ fetched_at }}{% endif %}</span>
@@ -135,7 +148,7 @@ layui.use(function () {
                 <h5 class="m-0">
                     <span class="text-info text-bold">{{ latest_all.installer_label }}</span>
                     {% if current_dbeaver and current_dbeaver.installType == 'exe' %}
-                    <span class="badge badge-success ml-2">当前已安装</span>
+                    <span class="badge badge-success ml-2">当前已安装 v{{ current_version }}</span>
                     {% endif %}
                 </h5>
             </div>
@@ -155,7 +168,14 @@ layui.use(function () {
                 <button type="button" class="btn btn-outline-info btn-sm"
                         lay-on="btn-download"
                         installer_type="exe">下载</button>
-                {% if not current_dbeaver %}
+                {% if current_dbeaver and current_dbeaver.installType == 'exe' %}
+                {% if dbeaver_needs_upgrade %}
+                <a href="{% url 'devtools:dbeaver_install' %}?installer_type=exe"
+                   class="btn btn-warning btn-sm ml-1">
+                    <i class="fa fa-arrow-up"></i> 升级安装
+                </a>
+                {% endif %}
+                {% else %}
                 <a href="{% url 'devtools:dbeaver_install' %}?installer_type=exe"
                    class="btn btn-primary btn-sm ml-1">安装</a>
                 {% endif %}
