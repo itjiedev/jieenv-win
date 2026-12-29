@@ -49,14 +49,17 @@
                     <td>{% if item.is_path_default %}<b class="text-success">默认</b>{% else %}-{% endif %}</td>
                     <td>
                         <a href="{% url 'python_installer:venv_list' item.id %}">
-                        {% if item.venv_count %}
+                        {% if not item.exe_exists %}
+                            <span class="badge badge-danger">{{ item.venv_count|default:0 }}</span>
+                        {% elif item.venv_count %}
                             <span class="badge badge-primary">{{ item.venv_count }}</span>
                         {% else %}
                             <span class="badge badge-secondary">0</span>
                         {% endif %}
                         </a>
                     </td>
-                    <td>
+                    <td style="overflow:hidden">
+                        {% if item.exe_exists %}
                         <div class="d-flex align-items-center">
                             <button type="button" class="btn btn-outline-secondary btn-xs mr-1 act-open-dir"
                                     data-dir="{{ item.exe_dir }}" title="打开所在目录">
@@ -68,7 +71,14 @@
                                     data-dir="{{ item.exe_dir }}" title="在该目录打开命令行">
                                 <i class="fa fa-terminal"></i></button>
                         </div>
-                        <code>{{ item.python_exe }}</code>
+                        {% endif %}
+                        {% if not item.exe_exists %}
+                        <div class="bg-warning text-dark p-1 mb-1 border-left border-dark" title="解释器路径不存在，可能已被手动删除">
+                            <i class="fas fa-exclamation-triangle mr-1"></i>
+                            <span class="small font-weight-bold">解释器路径不存在</span>
+                        </div>
+                        {% endif %}
+                        <code class="{% if not item.exe_exists %}text-danger{% endif %}">{{ item.python_exe }}</code>
                     </td>
                     <td class="text-right">
                         <div class="dropdown">
@@ -77,22 +87,26 @@
                                 操作
                             </button>
                             <div class="dropdown-menu dropdown-menu-right">
-                                {% if py_available %}
+                                {% if py_available and item.exe_exists %}
                                 <button type="button" class="dropdown-item act-set-py-default"
                                         data-version="{{ item.version }}"
                                         {% if item.is_py_default %}disabled{% endif %}>
                                     <i class="fas fa-key"></i> 设置为py默认</button>
                                 {% endif %}
+                                {% if item.exe_exists %}
                                 <button type="button" class="dropdown-item act-add-path"
                                         data-version="{{ item.version }}"
                                         {% if item.is_path_default %}disabled{% endif %}>
                                     <i class="fas fa-plus-circle"></i> 设为环境变量默认</button>
+                                {% endif %}
                                 <a class="dropdown-item"
                                    href="{% url 'python_installer:venv_list' item.id %}">
                                     <i class="fas fa-cubes"></i> 虚拟环境
                                 </a>
+                                {% if item.exe_exists %}
                                 <a class="dropdown-item" href="{% url 'python_installer:pip_list' item.id %}">
                                     <i class="fa fa-puzzle-piece"></i> 包管理</a>
+                                {% endif %}
 {% if not py_available %}
                                 <button type="button" class="dropdown-item act-install-py-launcher"
                                         data-version="{{ item.version }}">
@@ -104,12 +118,14 @@
                                     <i class="fa {% if item.locked %}fa-lock{% else %}fa-unlock{% endif %}"></i>
                                     {% if item.locked %}解锁{% else %}锁定{% endif %}
                                 </button>
-                                {% if not item.locked %}
+                                {% if not item.locked and item.exe_exists %}
                                 <button type="button" class="dropdown-item act-uninstall-gui"
                                         data-version="{{ item.version }}"
                                         data-locked="false"
                                         data-venv-count="{{ item.venv_count }}">
                                     <span class="text-danger"><i class="fa fa-trash"></i> 卸载</span></button>
+                                {% endif %}
+                                {% if not item.locked %}
                                 <button type="button" class="dropdown-item act-del-record"
                                         data-version="{{ item.version }}"
                                         data-locked="false"

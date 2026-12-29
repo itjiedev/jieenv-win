@@ -682,6 +682,7 @@ def annotate_installed(records: list, py_default_tag: str = None) -> list:
         exe = r.get('python_exe', '') or ''
         exe_dir = os.path.normcase(os.path.abspath(os.path.dirname(exe))) if exe else ''
         r['exe_dir'] = os.path.dirname(exe) if exe else ''
+        r['exe_exists'] = bool(exe) and os.path.isfile(exe)
         if py_default_tag is not None:
             # 标签前缀匹配：版本 "3.13.15" 匹配标签 "3.13"
             ver = r.get('version', '')

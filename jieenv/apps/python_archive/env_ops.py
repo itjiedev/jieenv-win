@@ -326,5 +326,6 @@ def annotate_installed(records: list) -> list:
         exe = r.get('python_exe', '') or ''
         exe_dir = os.path.normcase(os.path.abspath(os.path.dirname(exe))) if exe else ''
         r['exe_dir'] = os.path.dirname(exe) if exe else ''
+        r['exe_exists'] = bool(exe) and os.path.isfile(exe)
         r['is_path_default'] = bool(path_dir) and bool(exe_dir) and exe_dir == path_dir
     return records

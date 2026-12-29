@@ -50,7 +50,9 @@
             <td>{% if item.is_path_default %}<b class="text-success">默认</b>{% else %}-{% endif %}</td>
             <td>
                 <a href="{% url 'python_archive:venv_list' item.id %}">
-                {% if item.venv_count > 0 %}
+                {% if not item.exe_exists %}
+                    <span class="badge badge-danger">{{ item.venv_count|default:0 }}</span>
+                {% elif item.venv_count > 0 %}
                     <span class="badge badge-primary">{{ item.venv_count }}</span>
                 {% else %}
                     <span class="badge badge-secondary">0</span>
@@ -58,6 +60,7 @@
                 </a>
             </td>
             <td style="overflow:hidden">
+                {% if item.exe_exists %}
                 <div class="d-flex align-items-center flex-wrap" style="gap:4px">
                     <button type="button" class="btn btn-outline-secondary btn-xs act-open-dir"
                             data-dir="{{ item.exe_dir }}" title="打开所在目录">
@@ -69,7 +72,14 @@
                             data-dir="{{ item.exe_dir }}" title="在该目录打开命令行">
                         <i class="fa fa-terminal"></i></button>
                 </div>
-                <code class="text-truncate d-block" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ item.python_exe }}">{{ item.python_exe }}</code>
+                {% endif %}
+                {% if not item.exe_exists %}
+                <div class="bg-warning text-dark p-1 mb-1 border-left border-dark" title="解释器路径不存在，可能已被手动删除">
+                    <i class="fas fa-exclamation-triangle mr-1"></i>
+                    <span class="small font-weight-bold">解释器路径不存在</span>
+                </div>
+                {% endif %}
+                <code class="text-truncate d-block {% if not item.exe_exists %}text-danger{% endif %}" style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ item.python_exe }}">{{ item.python_exe }}</code>
             </td>
             <td class="text-right">
                 <div class="dropdown d-inline-block">
@@ -82,13 +92,17 @@
                            href="{% url 'python_archive:venv_list' item.id %}">
                             <i class="fa fa-cubes"></i> 虚拟环境
                         </a>
+                        {% if item.exe_exists %}
                         <a class="dropdown-item"
                            href="{% url 'python_archive:pip_list' item.id %}">
                             <i class="fa fa-puzzle-piece"></i> 包管理
                         </a>
+                        {% endif %}
                         <div class="dropdown-divider"></div>
+                        {% if item.exe_exists %}
                         <button type="button" class="dropdown-item act-add-path"
                                 data-id="{{ item.id }}"><i class="fas fa-plus-circle"></i> 设为环境变量默认</button>
+                        {% endif %}
                         <button type="button" class="dropdown-item act-rename"
                                 data-id="{{ item.id }}"><i class="fa fa-edit"></i> 修改名称</button>
                         <button type="button" class="dropdown-item act-toggle-lock"
@@ -98,13 +112,15 @@
                             {{ item.locked|yesno:'解锁记录,锁定记录' }}
                         </button>
                         <div class="dropdown-divider"></div>
-                        {% if not item.locked %}
+                        {% if not item.locked and item.exe_exists %}
                         <button type="button" class="dropdown-item act-uninstall-gui"
                                 data-id="{{ item.id }}" data-name="{{ item.name }}"
                                 data-locked="false"
                                 data-venv-count="{{ item.venv_count }}">
                                 <span class="text-danger"><i class="fa fa-trash"></i> 卸载</span>
                         </button>
+                        {% endif %}
+                        {% if not item.locked %}
                         <button type="button" class="dropdown-item act-del-record"
                                 data-id="{{ item.id }}"
                                 data-locked="false"
